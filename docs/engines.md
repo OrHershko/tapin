@@ -1,0 +1,135 @@
+# Browser engines
+
+`tapin` has one default browser engine and one alternative. Gate code never names a
+site or a browser binary: it builds a `GuardPolicy` and asks an engine to `launch` a
+session.
+
+| engine     | family                         | default | guard installation                                           |
+| ---------- | ------------------------------ | ------- | ------------------------------------------------------------ |
+| `camoufox` | pinned Camoufox (Firefox)      | yes     | PAC data URL for every request + Playwright route for frames |
+| `chromium` | Playwright Chromium            | no      | Playwright route + CDP `Fetch` for redirect hops             |
+| `fake`     | in-memory deterministic engine | tests   | the same `evaluateNavigation` rule, in JavaScript            |
+
+The engine name comes from the `engine` config value (`camoufox` by default) and can be
+overridden with `--engine` on the CLI. `listEngines()` returns the two real engines;
+`createEngine(name, deps)` builds one. `deps` contains the already-installed
+`camoufox-js` and `playwright-core` modules, so importing an engine adapter never
+imports or launches a browser. `FakeEngine` is exported for gate tests only.
+
+## Interface
+
+PLAN §5.3 is the binding shape; the JSDoc typedefs live in
+`src/gate/engine/types.mjs`. A session exposes:
+
+- navigation: `goto`, `back`, `currentUrl`;
+- observation: `screenshot` (JPEG), `text`, `cookies`, `storageState`;
+- human input: `click`, `type`, `press`, `scroll`;
+- capture: `onRequest`, which emits the URL without its query values, query-parameter
+  names, request header names and JSON body keys only;
+- lifecycle: `close`, which is idempotent and must leave no browser process behind.
+
+`launch({ profileDir | storageState, fingerprint, guard })` installs the guard before
+the first page exists. Engines close popups, block service workers, and never pass
+`--no-sandbox`; Chromium runs with `chromiumSandbox: true` and Playwright's pipe
+transport (no debugging port).
+
+## Stable device identity
+
+A browser profile is more than cookies. Camoufox also has a generated device
+fingerprint (user agent, screen, fonts, and similar stable properties). If that object
+changes on every run, a site sees a different device each time and may ask the owner to
+sign in again. `tapin` therefore treats the fingerprint as part of the encrypted
+profile:
+
+1. The vault stores the fingerprint object next to the profile's cookies and origin
+   localStorage.
+2. At unlock the engine receives the stored object, launches with a clone of it, and
+   returns `session.fingerprint` — the object actually used.
+3. The gate writes that returned object back into the profile on save. The next run
+   starts with the same device identity, so the saved session keeps working.
+
+On the first run there is nothing stored. If the caller injected
+`generateFingerprint` (from `camoufox-js`), the engine generates one, uses it and returns
+it for persistence. Without a generator, Camoufox generates a random one that this
+layer cannot read back; `session.fingerprint` is `null` and the next run will look like
+a new device.
+
+This is **session continuity**: one profile is meant to look like the same device
+across runs. It is not a promise about how any particular site classifies a browser,
+and it must not be described or used as a way to avoid a site's controls. No engine
+code rotates fingerprints, solves challenges, or adds stealth patches.
+
+## Navigation guard
+
+`createGuardPolicy` compiles the selected sites' host regexes, their SSO hosts and the
+site-family patterns once. `evaluateNavigation` is pure and decides every top-level or
+iframe navigation:
+
+- HTTPS only; no userinfo; no IP literal in any spelling (dotted, decimal, hexadecimal,
+  octal, shortened, bracketed IPv6);
+- no `localhost`, `*.localhost`, `*.local`, `*.internal`, `*.ts.net`,
+  `*.trycloudflare.com`, single-label names or known rebinding helpers;
+- every resolved address must be public: RFC1918, loopback, link-local (including the
+  metadata address), CGNAT, ULA, link-local IPv6, `::1`, multicast, documentation
+  ranges and IPv4-mapped private addresses are refused;
+- the main frame may only visit the selected sites' hosts plus their SSO hosts;
+  iframes only have to pass the private-host rule.
+
+`evaluateRequest` applies the same host rules to subresources, but permits plain HTTP
+subresources (public hosts only) and `data:`/`blob:` URLs, matching the legacy guard.
+The main-frame allowlist is not applied to subresources, because sites legitimately
+load assets and captcha frames from third-party public hosts.
+
+Engine-specific enforcement:
+
+- **Camoufox** gets the PAC through `network.proxy.autoconfig_url`. Firefox evaluates it
+  for every request including each redirect hop; private or unresolvable targets go to
+  the dead proxy `127.0.0.1:9`. IPv6 answers are classified by hand because `isInNet`
+  is IPv4-only. A Playwright route additionally enforces the main-frame allowlist.
+- **Chromium** gets a context route for the first request of every frame and all
+  subresources, plus a CDP `Fetch` handler for redirect hops. The main frame id is read
+  once at startup; the paused-request handler never awaits another CDP round-trip
+  before continuing or failing the request. Names are resolved before a request is
+  allowed, and an unresolvable name fails closed.
+- **FakeEngine** calls `evaluateNavigation` in `goto`, so gate tests cannot exercise a
+  fake that is more permissive than the real guard.
+
+## Adding an engine
+
+1. Create `src/gate/engine/<name>.mjs`. Take the injected modules through
+   `EngineDeps`; do not import a browser at module top level.
+2. Return an object `{ name, launch(options) }`. `launch` must install the guard before
+   the first navigation, close popups, block service workers, implement every
+   `Session` method, and make `close()` idempotent.
+3. If the engine has a persistent fingerprint, return the object actually used as
+   `session.fingerprint`; otherwise return `null`.
+4. Add the name to `listEngines()` and the factory map in `index.mjs`.
+5. Add adapter tests with fake browser modules (see `test/gate/fake-playwright.mjs`)
+   and, if the browser supports it, a case in `test/e2e/engine.e2e.mjs`.
+6. Update this file and the engine table.
+
+Never hard-wire an engine into gate logic, and never add a flag that disables the
+sandbox or the guard.
+
+## What is not protected
+
+- **DNS rebinding window.** The guard resolves a name, decides, and then the browser
+  resolves it again when it connects. A hostile authoritative DNS server can answer
+  with a public address to the guard and a private one to the connection. The PAC
+  moves the second lookup into the browser process, which narrows but does not remove
+  the race. IP literals, local suffixes and explicit host allowlists are the primary
+  defences; this layer does not pin DNS answers.
+- **WebSockets and browser-internal connections.** PAC and CDP coverage depends on the
+  browser version. Treat a WebSocket as untrusted even when its initial URL looked
+  public.
+- **Redirect hops inside cross-process iframes.** The Chromium CDP session is attached
+  to the main page; a redirect that happens entirely inside an out-of-process iframe
+  may not be visible to it.
+- **Plain HTTP subresources.** They are allowed to public hosts by design; mixed-content
+  blocking is the browser's job, not the guard's.
+- **Same-origin page JavaScript.** Once a selected site is loaded, its own JavaScript
+  can do what that origin is allowed to do. The guard limits destinations, not the
+  behaviour of an allowed page.
+- **Same-OS-user processes.** Another process running as the same operating-system user
+  can drive loopback ports or read the vault directory; that is outside the threat
+  model (see `docs/threat-model.md`).
