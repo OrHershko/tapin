@@ -29,7 +29,7 @@ import { createVaultContext } from "./vault-gate.mjs";
 // The page module is owned by another task (W1j) and may legitimately be absent on a branch that
 // only changes the server. Building the specifier at runtime keeps static resolvers (eslint,
 // tsc) from treating that as a hard dependency while `deps.page` stays injectable for tests.
-const PAGE_MODULE = [".", "page", "index.mjs"].join("/");
+const PAGE_MODULE_DEFAULT = [".", "page", "index.mjs"].join("/");
 
 /**
  * @typedef {object} UiDeps
@@ -39,6 +39,7 @@ const PAGE_MODULE = [".", "page", "index.mjs"].join("/");
  * @property {(ms: number) => Promise<void>} [sleep]
  * @property {typeof globalThis.fetch} [fetch]
  * @property {import("./server.mjs").PageModule} [page] Injected page module (tests).
+ * @property {string} [pageModuleSpecifier] Module specifier for the default page loader (tests).
  * @property {number} [port] Listen port override; 0 selects an ephemeral port (tests).
  * @property {(reason: string) => void} [onClose] Called once after the server is closed.
  */
@@ -126,7 +127,7 @@ function createPageLoader(deps) {
     if (promise === null) {
       promise = deps.page
         ? Promise.resolve(deps.page)
-        : import(PAGE_MODULE).then(
+        : import(deps.pageModuleSpecifier ?? PAGE_MODULE_DEFAULT).then(
             (module) => /** @type {import("./server.mjs").PageModule} */ (module),
           );
     }

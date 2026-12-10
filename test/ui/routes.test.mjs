@@ -316,6 +316,9 @@ test("page: a missing default page module answers 500 instead of stopping the se
       logger: createLogger({ sink: () => {} }),
       sleep: async () => {},
       port: 0,
+      // Force the default loader to fail: no injected page, and a module specifier
+      // that cannot resolve in this environment.
+      pageModuleSpecifier: "./__missing_page_module__.mjs",
     },
   );
   t.after(async () => {

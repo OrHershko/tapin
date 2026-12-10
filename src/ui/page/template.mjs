@@ -4,7 +4,7 @@
  *
  * Invariants this module protects:
  * - The document works under the UI server CSP (`default-src 'none'; script-src 'self';
- *   style-src 'self'; img-src 'self' data:; connect-src 'self'`): exactly one external
+ *   style-src 'self'; img-src 'self' data: blob:; connect-src 'self'`): exactly one external
  *   script (`/assets/page.js`), one external stylesheet (`/assets/page.css`), no inline
  *   script/style/handler anywhere, no external URLs, icons as same-document SVG symbols.
  * - Every server-supplied value (site ids, site labels, nonce, doneRedirect, locale

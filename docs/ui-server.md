@@ -86,7 +86,7 @@ Every response — page, JSON, proxied frame, redirect, 404, 421, 500 — is wri
 
 ```
 Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self';
-  img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none';
+  img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none';
   form-action 'self'
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer

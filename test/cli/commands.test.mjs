@@ -80,10 +80,13 @@ test("tapin wait --event done exits 0 when doneCount increases", async (t) => {
   t.after(() => agent.close());
   const { home } = await makeStack(agent);
   agent.unlock();
-  setTimeout(() => agent.done(), 300);
-
+  // Register the CLI first, then press Done: `tapin wait --event done` only reports a Done
+  // that happens AFTER it starts (it baselines doneCount in its first poll), so a Done that
+  // arrives before the baseline is correctly NOT reported.
   const handle = spawnCli(["wait", "--event", "done", "--timeout", "10", "--home", home]);
   handle.end();
+  setTimeout(() => agent.done(), 900);
+
   const { code } = await handle.exited;
   assert.equal(code, 0);
   assert.equal(JSON.parse(handle.stdoutText()).event, "done");
@@ -127,4 +130,18 @@ test("tapin wait with a dead stack (stale pid in stack.json) -> exit 4", async (
   const { code } = await handle.exited;
   assert.equal(code, 4);
   assert.ok(handle.stderrText().includes("no running stack"));
+});
+
+test("tapin wait --event done does not report a Done that happened before it started", async (t) => {
+  const agent = createFakeAgent();
+  await agent.listen();
+  t.after(() => agent.close());
+  const { home } = await makeStack(agent);
+  agent.unlock();
+  agent.done();
+  const handle = spawnCli(["wait", "--event", "done", "--timeout", "2", "--home", home]);
+  handle.end();
+  const { code } = await handle.exited;
+  assert.equal(code, 3);
+  assert.ok(handle.stderrText().startsWith("TIMEOUT:"));
 });

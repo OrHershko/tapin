@@ -18,7 +18,7 @@
  * policy: external script/style assets, inline SVG, same-origin fetch only.
  */
 export const CONTENT_SECURITY_POLICY =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
   "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /** Headers that must be present on every response. Frozen so a route cannot mutate the source. */

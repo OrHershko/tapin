@@ -4,7 +4,7 @@
  * Phone page client script (served as /assets/page.js; PLAN §5.7, §I10).
  *
  * Plain browser JS, no build step. Runs under the UI server CSP
- * (default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
+ * (default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:;
  * connect-src 'self'), so it contains NO inline handlers, NO eval, and never writes
  * el.style / innerHTML: dynamic text goes through textContent, dynamic layout through
  * classes + scrollTop + SVG geometry attributes, and every request is same-origin JSON

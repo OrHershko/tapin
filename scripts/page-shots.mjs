@@ -22,7 +22,7 @@ const withPasskey = process.env.STUB_PASSKEY === "1";
 
 // Same CSP the UI server sends (PLAN §5.7 / task contract).
 const CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
   "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 const SITES = { github: "GitHub", example: "Example" };
