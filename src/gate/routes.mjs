@@ -32,6 +32,7 @@
  * @property {"GET" | "POST"} method
  * @property {RouteRole} role
  * @property {readonly RouteState[]} states
+ * @property {readonly RouteState[]} allowedStates Alias of `states`, matching the PLAN table wording.
  * @property {boolean} agentOpen Requires an open agent (done or restored session)
  * @property {RouteRequirement} requires Capability flag needed for the route to exist
  * @property {boolean} activity Counts as a real action for the idle timer
@@ -54,11 +55,13 @@
  * @returns {RouteSpec}
  */
 function spec(name, method, role, states, handler, extra = {}) {
+  const frozenStates = Object.freeze(states);
   return Object.freeze({
     name,
     method,
     role,
-    states: Object.freeze(states),
+    states: frozenStates,
+    allowedStates: frozenStates,
     handler,
     agentOpen: extra.agentOpen ?? false,
     requires: extra.requires ?? null,
@@ -158,6 +161,9 @@ export const ROUTE_SPECS = Object.freeze([
   }),
 ]);
 
+/** The PLAN's name for the single source of truth (declarations; handlers are keys). */
+export const ROUTES = ROUTE_SPECS;
+
 /** @param {RouteRole} routeRole @param {"phone" | "agent"} role @returns {boolean} */
 function roleAllows(routeRole, role) {
   return routeRole === "both" || routeRole === role;
@@ -240,6 +246,7 @@ export function createRouteTable(handlers, flags) {
       method: entry.method,
       role: entry.role,
       states: entry.states,
+      allowedStates: entry.allowedStates,
       agentOpen: entry.agentOpen,
       requires: entry.requires,
       activity: entry.activity,

@@ -7,6 +7,7 @@ import {
   PHONE_ROUTES,
   POLLING_ROUTES,
   PRE_UNLOCK_ROUTES,
+  ROUTES,
   ROUTE_SPECS,
   createRouteTable,
   decideGate,
@@ -74,6 +75,7 @@ function expected(outcome) {
 }
 
 test("the route table covers every declared name exactly once and every handler exists", () => {
+  assert.equal(ROUTES, ROUTE_SPECS, "the PLAN name aliases the single source of truth");
   const names = ROUTE_SPECS.map((entry) => entry.name);
   assert.equal(new Set(names).size, names.length);
   assert.equal(table.length, ROUTE_SPECS.length);
@@ -82,6 +84,7 @@ test("the route table covers every declared name exactly once and every handler 
     assert.ok(["GET", "POST"].includes(entry.method));
     assert.ok(["phone", "agent", "both"].includes(entry.role));
     assert.ok(entry.states.length > 0);
+    assert.equal(entry.allowedStates, entry.states, `${entry.name} allowedStates alias`);
     assert.equal(typeof table.find((route) => route.name === entry.name)?.handler, "function");
   }
 });
