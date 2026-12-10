@@ -11,10 +11,10 @@ Two HTTP servers exist. Both bind to `127.0.0.1` only; the only intended exposur
 the UI server through a `tailscale serve` mapping created by the supervisor
 (`legacy/remote_supervisor.mjs:96`).
 
-| server | file | default port | bind | token(s) |
-|---|---|---|---|---|
+| server                 | file                      | default port                                 | bind                                      | token(s)                                                                                                        |
+| ---------------------- | ------------------------- | -------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | gate (browser control) | `legacy/remote_login.mjs` | 9340 (argv[3], `legacy/remote_login.mjs:37`) | 127.0.0.1 (`legacy/remote_login.mjs:625`) | agent token `TOKEN` (`legacy/remote_login.mjs:43`) and phone token `PHONE_TOKEN` (`legacy/remote_login.mjs:47`) |
-| phone UI | `legacy/remote_ui.mjs` | 9341 (`legacy/remote_ui.mjs:27`) | 127.0.0.1 (`legacy/remote_ui.mjs:609`) | session cookie `s` set from pairing key `?k=` |
+| phone UI               | `legacy/remote_ui.mjs`    | 9341 (`legacy/remote_ui.mjs:27`)             | 127.0.0.1 (`legacy/remote_ui.mjs:609`)    | session cookie `s` set from pairing key `?k=`                                                                   |
 
 The supervisor (`legacy/remote_supervisor.mjs`) requires `REMOTE_LOGIN_TOKEN`
 (24–64 hex chars, else exit 2 — `legacy/remote_supervisor.mjs:19,25`), generates
@@ -108,11 +108,13 @@ successful `unlock`; "open" = `agentOpen()` true (done pressed, or a saved sessi
 was restored at unlock). In legacy mode the agent column reads "pre-done / post-done".
 
 ### 2.1 `GET /<token>/` (route `""`) — P
+
 200 `text/html`: the legacy in-gate phone page (`ui()`, `legacy/remote_login.mjs:370-408`).
 Allowed even while locked (`PHONE_LOCKED_OK` contains `""`, `legacy/remote_login.mjs:279,421`;
 handler at `legacy/remote_login.mjs:423`). No side effects.
 
 ### 2.2 `GET /<token>/frame` — P
+
 200 `image/jpeg` with headers `x-vw: 430`, `x-vh: 860`, `cache-control: no-store`
 (`legacy/remote_login.mjs:424-427`). Screenshot via `getFrame()`: 300 ms buffer reuse, at
 most one in flight, jpeg quality 60, timeout 8000 ms (`legacy/remote_login.mjs:286-293`).
@@ -120,36 +122,53 @@ While locked → 403 `{"error":"locked"}` (gates 3/4, `legacy/remote_login.mjs:4
 Does not refresh the idle timer (`legacy/remote_login.mjs:422`).
 
 ### 2.3 `GET /<token>/snap` — A
+
 200 `image/jpeg`, quality 70, timeout 8000, through `run()` (`legacy/remote_login.mjs:428-430`).
 403 until open (gate 2, `legacy/remote_login.mjs:418`). Side effect: none (screenshot stays in memory).
 
 ### 2.4 `GET /<token>/status` — P and A, all states
+
 200 JSON (`legacy/remote_login.mjs:432-438`):
+
 ```json
-{ "host": "<current page hostname>", "title": "<title, max 40 chars>",
-  "fp": "<8-hex fingerprint hash or null>", "loggedIn": false,
-  "captured": 0, "taps": 0, "state": "locked|unlocked",
-  "doneCount": 0, "doneAt": null, "agent": "open|locked",
-  "expiresAt": "<ISO or null; only vault+unlocked>", "vault": true,
-  "sites": ["<selected site keys>"] }
+{
+  "host": "<current page hostname>",
+  "title": "<title, max 40 chars>",
+  "fp": "<8-hex fingerprint hash or null>",
+  "loggedIn": false,
+  "captured": 0,
+  "taps": 0,
+  "state": "locked|unlocked",
+  "doneCount": 0,
+  "doneAt": null,
+  "agent": "open|locked",
+  "expiresAt": "<ISO or null; only vault+unlocked>",
+  "vault": true,
+  "sites": ["<selected site keys>"]
+}
 ```
+
 In legacy mode `state` is `"unlocked"` iff `loggedIn`, else `"locked"`
 (`legacy/remote_login.mjs:434`). Allowed while locked (gate 4 exempts `status`,
 `legacy/remote_login.mjs:421`); does not refresh idle (`legacy/remote_login.mjs:422`).
 
 ### 2.5 `GET /<token>/text` — A
+
 200 `{"url": "<current url without query>", "text": "<body innerText, max 8000 chars>"}`
 (`legacy/remote_login.mjs:439-441`). 403 until open.
 
 ### 2.6 `GET /<token>/probe` — A
+
 200 geometry/focus only, never field values (`legacy/remote_login.mjs:443-450`):
 `{"active": {"tag","type","ph"(≤40),"filled"}, "inputs": [≤12 × {"tag","type","ph"(≤30),"rect":[x,y,w,h]}]}`.
 
 ### 2.7 `GET /<token>/auth` — A
+
 200 names/metadata only, never values (`legacy/remote_login.mjs:451-463`):
 `{"cookies": [{"name","domain","path","httpOnly","secure","sameSite","expires"(ISO|"session"),"session","len"}], "storage": {"local":[{"k","len"}],"session":[...]}, "authHeaders": ["≤10 header names"]}`.
 
 ### 2.8 `GET /<token>/cookies` — A, `[DEV]`
+
 200 array of **full cookie objects (including values)** filtered to the dev scope:
 in vault mode only the family of `agentSite()` (`START_SITE` if selected, else first
 selected — `legacy/remote_login.mjs:73-74`); in legacy mode `familyHostOk(ACTIVE_HOSTS)`
@@ -157,11 +176,13 @@ selected — `legacy/remote_login.mjs:73-74`); in legacy mode `familyHostOk(ACTI
 (`legacy/remote_login.mjs:282-283`).
 
 ### 2.9 `GET /<token>/storage` — A, `[DEV]`
+
 200 `{"origin","local":{k:v},"session":{k:v}}` of the current page, only if
 `okHost(origin) && devUrlOk(origin)`, else 400 `{"error":"host not allowed"}`
 (`legacy/remote_login.mjs:467-470`).
 
 ### 2.10 `GET /<token>/reqlog?n=&grep=` — A, `[DEV]`
+
 200 array of up to `n` (default 50, max 300) entries from the 300-entry in-memory ring
 buffer, filtered by `devUrlOk`; `grep` is a lowercased substring match on the URL
 (`legacy/remote_login.mjs:471-474`). Entries contain full request/response headers and
@@ -170,42 +191,51 @@ appended to `dev_log.jsonl` in OUT (`legacy/remote_login.mjs:234`), deleted at s
 (`legacy/remote_login.mjs:356`).
 
 ### 2.11 `GET /<token>/headers` — A
+
 200 `{"names": [...]}` — sorted names of interesting request headers observed so far
 (`legacy/remote_login.mjs:475`; collected at `legacy/remote_login.mjs:240`).
 
 ### 2.12 `GET /<token>/reqkeys` — A
+
 200 `[{"url": "<path after /api/>", "hdrs": <count>}]` — keys of `reqHdrs`, the
 per-URL request headers captured for one hard-coded API origin with
 `cookie`/`set-cookie`/`content-length`/`host`/pseudo-headers stripped
 (`legacy/remote_login.mjs:476,242-244`).
 
 ### 2.13 `GET /<token>/captures` — A
+
 200 `text/plain`: the raw contents of `index.jsonl` in OUT (or empty string if the
 file does not exist) (`legacy/remote_login.mjs:477,41`). Index entries keep only
 `{n, m, s, len, url (query stripped, ≤300 chars), qs (query-param NAMES), postKeys (body KEYS)}`
 (`legacy/remote_login.mjs:261`).
 
 ### 2.14 `POST /<token>/tap` — P
+
 Request `{"x": number, "y": number}` → `page.mouse.click(+x, +y)`; increments `taps`.
 200 `{"ok":1}` (`legacy/remote_login.mjs:481`). Locked → 403.
 
 ### 2.15 `POST /<token>/type` — P
+
 Request `{"text": string (sliced to 200 chars), "enter"?: bool}` →
 `keyboard.type(text, {delay:15})`, then `Enter` if `enter`. 200 `{"ok":1}`
 (`legacy/remote_login.mjs:482-486`). The text is never echoed, logged or written to disk
 (comment + handler, `legacy/remote_login.mjs:486`).
 
 ### 2.16 `POST /<token>/key` — P
+
 Request `{"key": string}` → `keyboard.press(key)`. 200 `{"ok":1}` (`legacy/remote_login.mjs:487`).
 
 ### 2.17 `POST /<token>/scroll` — P
+
 Request `{"dy": number}` → `mouse.wheel(0, +dy || 0)`. 200 `{"ok":1}` (`legacy/remote_login.mjs:488`).
 
 ### 2.18 `POST /<token>/back` — P
+
 `page.goBack({waitUntil:"domcontentloaded", timeout:15000})`, errors swallowed.
 200 `{"ok":1}` (`legacy/remote_login.mjs:518-520`).
 
 ### 2.19 `POST /<token>/goto` — P
+
 Request `{"site": string}`. The site must be a key of the hard-coded `SITES` map
 (login URLs, `legacy/remote_login.mjs:49`) and, in vault mode, in the current `SELECTED`
 (`legacy/remote_login.mjs:119-123`); otherwise 400 `{"error":"site"}`. Navigates to
@@ -213,6 +243,7 @@ Request `{"site": string}`. The site must be a key of the hard-coded `SITES` map
 (`legacy/remote_login.mjs:521-525`).
 
 ### 2.20 `POST /<token>/nav` — A
+
 Request `{"url": string}`. Must pass `okHost` (https + hostname matches
 `ACTIVE_HOSTS`, `legacy/remote_login.mjs:66`) else 400 `{"error":"host not allowed"}`.
 `page.goto(url, {domcontentloaded, 30s})`, errors swallowed.
@@ -220,7 +251,9 @@ Request `{"url": string}`. Must pass `okHost` (https + hostname matches
 403 until open. The navigation guard (§ threat-model) still judges the target.
 
 ### 2.21 `POST /<token>/apiget` — A
+
 Request `{"url": string}`. Behaviour (`legacy/remote_login.mjs:530-551`):
+
 - unparseable URL → 400 `{"error":"bad url"}` (`legacy/remote_login.mjs:531`);
 - the URL must have exactly one hard-coded API origin, no username/password, and a
   pathname matching a fixed read-only endpoint regex (dot-segments are resolved by
@@ -238,6 +271,7 @@ Request `{"url": string}`. Behaviour (`legacy/remote_login.mjs:530-551`):
   (`legacy/remote_login.mjs:546-548`).
 
 ### 2.22 `POST /<token>/pair` — P
+
 If `doneOnce || unlocking` → 403 `{"error":"pairing closed"}` (`legacy/remote_login.mjs:554`).
 Otherwise `pairGen++`, `loggedIn=false`, `agentGate=false`, `state="locked"`, and in
 vault mode `ctx.clearCookies()`; logs `new pairing: agent routes locked`;
@@ -246,8 +280,10 @@ vault mode `ctx.clearCookies()`; logs `new pairing: agent routes locked`;
 (`legacy/remote_login.mjs:600`), so in vault mode `pair` works only before the first unlock.
 
 ### 2.23 `POST /<token>/unlock` and `POST /<token>/unlock-vaultkey` — P
+
 Vault mode only; the TOTP/passphrase check happens in the UI server first
 (`legacy/remote_ui.mjs:130-150`). Request:
+
 - `unlock`: `{"passphrase": string 12..256 chars, "sites"?: string[]}`
 - `unlock-vaultkey`: `{"vaultKey": "<base64 of exactly 32 bytes>", "sites"?: string[]}`
 - `sites`: absent = all known keys; else unique known keys, at least one
@@ -277,28 +313,33 @@ A failed/aborted unlock leaves no browser behind (`dropBrowser`,
 `legacy/remote_login.mjs:311-316,608`).
 
 ### 2.24 `POST /<token>/lock` — P
+
 200 `{"ok":1}`, then `shutdown("lock requested")` — saves the vault first if unlocked
 (`legacy/remote_login.mjs:611,351-358`). Works in every state (gates exempt `lock`,
 `legacy/remote_login.mjs:419,421`).
 
 ### 2.25 `POST /<token>/done` — P
+
 Vault mode: requires `state==="unlocked"` else 403 `{"error":"locked"}`; then
 `await saveVault()` (merge + atomic encrypted write, `legacy/remote_login.mjs:320-336`).
 Sets `agentGate=true, loggedIn=true, doneOnce=true, doneCount++, doneAt=<ISO>`;
 logs `user marked logged-in`; 200 `{"ok":1}` (`legacy/remote_login.mjs:612-616`).
 
 ### 2.26 `POST /<token>/login` — P
+
 Vault mode only: requires `state==="unlocked"` else 403 `{"error":"locked"}`
 (in legacy mode always 403). Sets `agentGate=false, loggedIn=false`
 ("manual login: agent routes locked"); 200 `{"ok":1}` (`legacy/remote_login.mjs:617-620`).
 
 ### 2.27 `POST /<token>/close` — A
+
 200 `{"ok":1}`, then `shutdown("close requested")` (`legacy/remote_login.mjs:621-622`).
 Explicitly exempt from the agent locked gate, so it works while locked
 (`legacy/remote_login.mjs:418,421`). Phone role cannot call it (not in `PHONE_ROUTES`,
 `legacy/remote_login.mjs:277,416`).
 
 ### 2.28 `POST /<token>/click` — A, `[DEV]`
+
 Request `{"text"? , "selector"?, "exact"?, "nth"?}`. Neither text nor selector →
 400 `{"error":"text or selector"}`; page host not in `okHost` →
 400 `{"error":"page host not allowed"}` (`legacy/remote_login.mjs:491-493`). Clicks by visible
@@ -306,6 +347,7 @@ text or CSS selector (nth, timeout 8000). 200 `{"ok":1,"url":...}` or
 `{"ok":0,"error":"<first line, ≤200 chars>"}` (`legacy/remote_login.mjs:489-497`).
 
 ### 2.29 `POST /<token>/insert` — A, `[DEV]`
+
 Request `{"text": string 1..6000 chars, "selector"?, "nth"?, "clear"?}`.
 Invalid text → 400 `{"error":"text"}`; host check as `click` →
 400 `{"error":"page host not allowed"}` (`legacy/remote_login.mjs:500-503`). Optionally focuses
@@ -314,6 +356,7 @@ the element, optionally clears it (`Control+A`+`Backspace`), then real key event
 `{"ok":0,"error":...}`; the text is never echoed back (`legacy/remote_login.mjs:498-509`).
 
 ### 2.30 `POST /<token>/fetch` — A, `[DEV]`
+
 Request `{"url", "method"? (default GET), "headers"?, "body"? (string or JSON)}`.
 `!okHost(url) || !devUrlOk(url)` → 400 `{"error":"host not allowed"}`
 (`legacy/remote_login.mjs:511`). Replays the request from inside the page with
@@ -322,6 +365,7 @@ Request `{"url", "method"? (default GET), "headers"?, "body"? (string or JSON)}`
 (`legacy/remote_login.mjs:510-517`).
 
 ### 2.31 Capture side effects (response listener, not a route)
+
 A `page.on("response")` handler writes captures to OUT (`legacy/remote_login.mjs:237-263`):
 nothing is captured while `!loggedIn` (`legacy/remote_login.mjs:249`); URLs matching
 `SKIP_URL` (auth/login/token/… substrings, `legacy/remote_login.mjs:79`) are skipped; only
@@ -329,7 +373,7 @@ nothing is captured while `!loggedIn` (`legacy/remote_login.mjs:249`); URLs matc
 (`legacy/remote_login.mjs:80`) is skipped; bodies < 150 bytes dropped; token-shaped or
 PII-shaped bodies (`TOKENISH`/`hasPii`, `legacy/remote_login.mjs:82-88`) dropped. Survivors are
 written as `NNNN.json` and indexed in `index.jsonl` with names only
-(`legacy/remote_login.mjs:254-261`). A second listener records the *shape* (method, path,
+(`legacy/remote_login.mjs:254-261`). A second listener records the _shape_ (method, path,
 query/header/body key names, status, response key names, length; only a numeric id
 value) of API calls to one hard-coded site host into `api_log.jsonl`
 (`legacy/remote_login.mjs:208-222`). A third listener (`[DEV]` only) appends full
@@ -342,22 +386,22 @@ Vault mode columns: **L** = locked (no browser), **U** = unlocked but agent shut
 (no restored session, no `done` yet), **O** = agent open (`done` pressed or session
 restored at unlock). Legacy mode: **pre**/**post** = before/after `done`.
 
-| route | role | L | U | O | legacy pre | legacy post |
-|---|---|---|---|---|---|---|
-| `GET ""` | P | 200 | 200 | 200 | 200 | 200 |
-| `GET frame` | P | 403 `locked` | 200 | 200 | 403* | 200 |
-| `GET status` | P/A | 200 | 200 | 200 | 200 | 200 |
-| `GET snap/text/probe/auth/headers/reqkeys/captures` | A | 403 `locked` | 403 `locked` | 200 | 403 `…done…` | 200 |
-| `GET cookies/storage/reqlog` `[DEV]` | A | 403 `locked` | 403 `locked` | 200 | 403 | 200 |
-| `POST tap/type/key/scroll/back/goto` | P | 403 `locked` | 200 | 200 | 403* | 200 |
-| `POST done` | P | 403 `locked` | 200 (saves vault) | 200 | 200 (opens the agent) | 200 |
-| `POST login` | P | 403 `locked` | 200 (re-locks agent) | 200 | 403 `locked` | 403 `locked` |
-| `POST pair` | P | 200 (re-locks) | 403 `pairing closed` (doneOnce set at unlock) | 403 `pairing closed` | 200 | 403 `pairing closed` |
-| `POST unlock`, `POST unlock-vaultkey` | P | 200 or 403 `no` | 403 `no` | 403 `no` | 403 `no` | 403 `no` |
-| `POST lock` | P | 200 + shutdown | 200 + shutdown | 200 + shutdown | 200 + shutdown | 200 + shutdown |
-| `POST nav`, `POST apiget` | A | 403 `locked` | 403 `locked` | 200/400/409 per §2.20–2.21 | 403 `…done…` | 200/400/409 |
-| `POST click/insert/fetch` `[DEV]` | A | 403 `locked` | 403 `locked` | 200/400 | 403 | 200/400 |
-| `POST close` | A | 200 + shutdown | 200 + shutdown | 200 + shutdown | 200 + shutdown | 200 + shutdown |
+| route                                               | role | L               | U                                             | O                          | legacy pre            | legacy post          |
+| --------------------------------------------------- | ---- | --------------- | --------------------------------------------- | -------------------------- | --------------------- | -------------------- |
+| `GET ""`                                            | P    | 200             | 200                                           | 200                        | 200                   | 200                  |
+| `GET frame`                                         | P    | 403 `locked`    | 200                                           | 200                        | 403*                  | 200                  |
+| `GET status`                                        | P/A  | 200             | 200                                           | 200                        | 200                   | 200                  |
+| `GET snap/text/probe/auth/headers/reqkeys/captures` | A    | 403 `locked`    | 403 `locked`                                  | 200                        | 403 `…done…`          | 200                  |
+| `GET cookies/storage/reqlog` `[DEV]`                | A    | 403 `locked`    | 403 `locked`                                  | 200                        | 403                   | 200                  |
+| `POST tap/type/key/scroll/back/goto`                | P    | 403 `locked`    | 200                                           | 200                        | 403*                  | 200                  |
+| `POST done`                                         | P    | 403 `locked`    | 200 (saves vault)                             | 200                        | 200 (opens the agent) | 200                  |
+| `POST login`                                        | P    | 403 `locked`    | 200 (re-locks agent)                          | 200                        | 403 `locked`          | 403 `locked`         |
+| `POST pair`                                         | P    | 200 (re-locks)  | 403 `pairing closed` (doneOnce set at unlock) | 403 `pairing closed`       | 200                   | 403 `pairing closed` |
+| `POST unlock`, `POST unlock-vaultkey`               | P    | 200 or 403 `no` | 403 `no`                                      | 403 `no`                   | 403 `no`              | 403 `no`             |
+| `POST lock`                                         | P    | 200 + shutdown  | 200 + shutdown                                | 200 + shutdown             | 200 + shutdown        | 200 + shutdown       |
+| `POST nav`, `POST apiget`                           | A    | 403 `locked`    | 403 `locked`                                  | 200/400/409 per §2.20–2.21 | 403 `…done…`          | 200/400/409          |
+| `POST click/insert/fetch` `[DEV]`                   | A    | 403 `locked`    | 403 `locked`                                  | 200/400                    | 403                   | 200/400              |
+| `POST close`                                        | A    | 200 + shutdown  | 200 + shutdown                                | 200 + shutdown             | 200 + shutdown        | 200 + shutdown       |
 
 Phone routes are never gated by `loggedIn`/`agentGate` in legacy mode: the locked gates
 at `legacy/remote_login.mjs:418-419` apply to the agent role (gate 2) and, in vault mode only,
@@ -381,10 +425,12 @@ It serves the phone page and proxies **only** the phone allow-list to the gate;
 - The route is the first path segment; `""` = root (`legacy/remote_ui.mjs:542`).
 
 ### 3.2 `GET /?k=<PAIR_KEY>` — none (pairing)
+
 `GET /` without `k`: if a valid session cookie exists → the page (§3.3); else
 403 text `pair link required` (`legacy/remote_ui.mjs:567`). `POST /` → 405 (`legacy/remote_ui.mjs:545`).
 
 With `k` (`legacy/remote_ui.mjs:546-566`):
+
 - already paired → 302 `/` (`legacy/remote_ui.mjs:548`);
 - otherwise requires all of: not `pairingClosed`, `now - T0 < PAIR_WINDOW_MS`
   (`PAIR_WINDOW_MIN`, default 15 min from process start), `pairings < MAX_PAIRINGS`
@@ -412,6 +458,7 @@ After a successful `POST done` is proxied (200), `pairingClosed = true` — no n
 pairing ever again in this process (`legacy/remote_ui.mjs:605`).
 
 ### 3.3 `GET /` — paired session required
+
 200 `text/html`: the phone page `UI` (inline HTML+JS template, `legacy/remote_ui.mjs:281-533`)
 with headers `cache-control: no-store`, `x-content-type-options: nosniff`,
 `referrer-policy: no-referrer`, and
@@ -419,27 +466,32 @@ with headers `cache-control: no-store`, `x-content-type-options: nosniff`,
 (`legacy/remote_ui.mjs:568-570,54`).
 
 ### 3.4 `GET /open` — none (presence probe)
+
 No session cookie needed (checked before the session gate, `legacy/remote_ui.mjs:575` vs
 `legacy/remote_ui.mjs:584`); the Host check still applies. Proxies the gate's `/status` over
 loopback and answers 200 `{"open": <state=="unlocked">, "until": <expiresAt|null>}` —
 nothing else (no host/title/sites) (`legacy/remote_ui.mjs:575-583`).
 
 ### 3.5 `GET /finish` — paired session required
+
 302 `Location: <hard-coded companion-app URL scheme>` (one app-specific scheme,
 `legacy/remote_ui.mjs:586`) — bounces the in-app browser view after Done. Without a session
 → 403 (`legacy/remote_ui.mjs:584`).
 
 ### 3.6 `GET /frame`, `GET /status` — paired session; proxied
+
 Forwarded to the gate as `GET /<PHONE_TOKEN>/<route>` over `127.0.0.1:UPSTREAM_PORT`;
 only `content-type`, `x-vw`, `x-vh` are taken from the upstream response, plus
 `cache-control: no-store` and `x-content-type-options: nosniff` are set
 (`legacy/remote_ui.mjs:587,56-69`). Upstream error → 502 `upstream` (`legacy/remote_ui.mjs:66`).
 
 ### 3.7 `GET /mode` — paired session
+
 200 `{"enrolled": <totp.enc exists>, "passkey": {"credentialId","rpId","prfSalt"} | null}`
 — never the wrapped key (`legacy/remote_ui.mjs:588-591,95`).
 
 ### 3.8 `GET /enroll` — paired session
+
 - 404 `{"error":"no"}` if enrollment is closed (either `totp.enc` or `profile.vault`
   exists — a deleted `totp.enc` must not silently replace the vault)
   (`legacy/remote_ui.mjs:592,250-251,156`);
@@ -449,10 +501,12 @@ only `content-type`, `x-vw`, `x-vh` are taken from the upstream response, plus
   (`ENROLL_SECRET`, `legacy/remote_ui.mjs:78,253`).
 
 ### 3.9 `POST /<route>` — paired session, Origin + Content-Type checks
+
 Route must be in `POST_ROUTES = {tap, type, key, scroll, goto, back, done, login, lock}`
 (proxied) or `OWN_POST = {unlock, enroll, passkey-add, passkey-unlock, passkey-remove}`
 (handled locally) (`legacy/remote_ui.mjs:43-44,593`); anything else → 404
 (`legacy/remote_ui.mjs:608`). Checks in order:
+
 - `Origin` must equal `"https://" + Host` — or `"http://" + Host` only when
   `TS_SERVE_PORT` is unset (local test hook `LOCAL_HTTP_ORIGIN`, `legacy/remote_ui.mjs:40,594`) —
   else 403;
@@ -460,14 +514,17 @@ Route must be in `POST_ROUTES = {tap, type, key, scroll, goto, back, done, login
 - body > 4096 chars → 413 (`legacy/remote_ui.mjs:597`).
 
 #### 3.9.1 Proxied routes — `POST_ROUTES`
+
 The body is forwarded verbatim to `POST /<PHONE_TOKEN>/<route>` on the gate
 (`legacy/remote_ui.mjs:605`); the gate's response status/headers/body are relayed.
 Special case: `done` with upstream 200 sets `pairingClosed = true`
 (`legacy/remote_ui.mjs:605`).
 
 #### 3.9.2 `POST /unlock` — handled locally (vault gate), NOT proxied
+
 Request `{"code": "<6 digits>", "passphrase": "<12..256 chars>", "sites"?: string[]}`
 (`legacy/remote_ui.mjs:137-138`). Steps (`legacy/remote_ui.mjs:130-150`):
+
 1. `gateBusy` serialises attempts (parallel requests cannot race past the lockout)
    (`legacy/remote_ui.mjs:78,132-133`);
 2. persistent lockout check (`isLockedOut`, `legacy/remote_ui.mjs:135`);
@@ -498,6 +555,7 @@ down (`legacy/remote_supervisor.mjs:80-81`). The code, the passphrase and which 
 are never logged (comment + code, `legacy/remote_ui.mjs:73,107-108`).
 
 #### 3.9.3 `POST /enroll` — handled locally
+
 Request `{"code": "<6 digits>", "passphrase": string, "passphrase2": string}`
 (`legacy/remote_ui.mjs:263`). Requires enrollment open and `ENROLL_SECRET` present
 (`legacy/remote_ui.mjs:258`); lockout check (`legacy/remote_ui.mjs:261`);
@@ -511,6 +569,7 @@ write fails the first is rolled back (`legacy/remote_ui.mjs:271`); write error �
 500 `{"error":"store"}`. Success → 200 `{"ok":1}`, `clearFailures` (`legacy/remote_ui.mjs:274-276`).
 
 #### 3.9.4 `POST /passkey-add` — handled locally
+
 Request `{"code", "passphrase", "credentialId": /^[A-Za-z0-9_-]{16,300}$/,
 "prfOutput": base64 ≥32 bytes, "prfSalt": base64 ≥16 bytes, "rpId": /^[a-z0-9.-]{1,253}$/,
 "counter"?}` (`legacy/remote_ui.mjs:166-170`). Requires `profile.vault` to exist
@@ -527,6 +586,7 @@ with AES-256-GCM (AAD = fixed 4-byte label; layout `iv(12)|tag(16)|ct(32)`)
 Success → 200 `{"ok":1}` + `clearFailures` (`legacy/remote_ui.mjs:198-199`).
 
 #### 3.9.5 `POST /passkey-unlock` — handled locally
+
 Request `{"prfOutput": base64 ≥32 bytes, "sites"?, "counter"?}` (`legacy/remote_ui.mjs:209-211`).
 Reads `passkey.enc`, derives `kek` from the PRF output + stored salt, unwraps the vault
 key (`unwrapVaultKey`, `legacy/remote_vault.mjs:134-143`; called at `legacy/remote_ui.mjs:214`) —
@@ -538,6 +598,7 @@ The assertion counter is recorded but never relied on (no public key is held)
 (`legacy/remote_ui.mjs:225-227`).
 
 #### 3.9.6 `POST /passkey-remove` — handled locally
+
 Request `{"code", "passphrase"}`; verifies TOTP + passphrase (counter persisted),
 then deletes `passkey.enc` and its `.bak` (`legacy/remote_ui.mjs:230-248,97`).
 200 `{"ok":1}`.
@@ -547,18 +608,18 @@ then deletes `passkey.enc` and its `.bak` (`legacy/remote_ui.mjs:230-248,97`).
 States: **N** = no valid session cookie; **S** = valid session; **C** = pairing closed
 (after `done` or after a successful `unlock`/`passkey-unlock` — `legacy/remote_ui.mjs:148,225`).
 
-| route | method | N | S | C |
-|---|---|---|---|---|
-| `/?k=…` | GET | 302 + cookie if key valid, in window, uses left; else 403 | 302 `/` | 403 |
-| `/` | GET | 403 `pair link required` | 200 page | 200 page |
-| `/open` | GET | 200 `{open,until}` (Host check still applies) | 200 | 200 |
-| `/finish` | GET | 403 | 302 app scheme | 302 |
-| `/frame`, `/status` | GET | 403 | proxied | proxied |
-| `/mode` | GET | 403 | 200 | 200 |
-| `/enroll` | GET | 403 | 200 / 404 / 403 per §3.8 | same |
-| `POST /tap|type|key|scroll|goto|back|done|login|lock` | POST | 403 | proxied (Origin+JSON checks first: 403/415/413) | proxied; `done`→200 closes pairing |
-| `POST /unlock|enroll|passkey-add|passkey-unlock|passkey-remove` | POST | 403 | local vault gate (2.5 s pad; 403 `{"error":"no"}` / 400 `{"error":"weak"}` / 500 `{"error":"store"}` / 200) | same, but `unlock` success impossible once closed |
-| anything else | any | 404 (after Host check; 421 wrong Host, 403 cross-site Sec-Fetch-Site) | 404 | 404 |
+| route               | method | N                                                                     | S                        | C               |
+| ------------------- | ------ | --------------------------------------------------------------------- | ------------------------ | --------------- |
+| `/?k=…`             | GET    | 302 + cookie if key valid, in window, uses left; else 403             | 302 `/`                  | 403             |
+| `/`                 | GET    | 403 `pair link required`                                              | 200 page                 | 200 page        |
+| `/open`             | GET    | 200 `{open,until}` (Host check still applies)                         | 200                      | 200             |
+| `/finish`           | GET    | 403                                                                   | 302 app scheme           | 302             |
+| `/frame`, `/status` | GET    | 403                                                                   | proxied                  | proxied         |
+| `/mode`             | GET    | 403                                                                   | 200                      | 200             |
+| `/enroll`           | GET    | 403                                                                   | 200 / 404 / 403 per §3.8 | same            |
+| `POST /tap          | type   | key                                                                   | scroll                   | goto            | back | done | login                                                                                                       | lock`                                             | POST | 403 | proxied (Origin+JSON checks first: 403/415/413) | proxied; `done`→200 closes pairing |
+| `POST /unlock       | enroll | passkey-add                                                           | passkey-unlock           | passkey-remove` | POST | 403  | local vault gate (2.5 s pad; 403 `{"error":"no"}` / 400 `{"error":"weak"}` / 500 `{"error":"store"}` / 200) | same, but `unlock` success impossible once closed |
+| anything else       | any    | 404 (after Host check; 421 wrong Host, 403 cross-site Sec-Fetch-Site) | 404                      | 404             |
 
 ## 4. Notes and contradictions with the author notes
 

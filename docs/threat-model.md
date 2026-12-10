@@ -26,13 +26,13 @@ schemes) are referenced by citation only, never copied (PLAN §2.8).
 
 ## 2. Actors and trust boundaries
 
-| actor | knows / holds | boundary |
-|---|---|---|
-| Owner (phone) | pairing link, TOTP (in a personal password manager), passphrase, passkey | pairs via `?k=`, gets cookie `s`; can see screen, type, unlock, done, lock |
-| Agent (AI) | `REMOTE_LOGIN_TOKEN` only; relays the pairing link to the owner | gate routes `snap text probe auth headers reqkeys captures nav apiget close` (+ `[DEV]` routes), 403 until Done |
-| Same-machine / same-OS-user process | everything on disk, env of the children, the loopback ports, process memory | explicitly **out of scope** (comment: "Same-OS-user processes are out of scope: they can drive the loopback ports directly", `legacy/remote_ui.mjs:46-47`; vault header comment `legacy/remote_vault.mjs:1-13`) |
-| Tailnet peer | can reach the UI server through `tailscale serve` (`legacy/remote_supervisor.mjs:96`); without the pairing key: nothing | Host allow-list + pairing key + session cookie + POST Origin checks |
-| Hostile web page on an allowed host | whatever that site's JS can do in the browser | navigation/host guard (§4); `claimed in author notes, NOT found in code`: the page "can still do what that site allows" (no code — inherent) |
+| actor                               | knows / holds                                                                                                           | boundary                                                                                                                                                                                                        |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner (phone)                       | pairing link, TOTP (in a personal password manager), passphrase, passkey                                                | pairs via `?k=`, gets cookie `s`; can see screen, type, unlock, done, lock                                                                                                                                      |
+| Agent (AI)                          | `REMOTE_LOGIN_TOKEN` only; relays the pairing link to the owner                                                         | gate routes `snap text probe auth headers reqkeys captures nav apiget close` (+ `[DEV]` routes), 403 until Done                                                                                                 |
+| Same-machine / same-OS-user process | everything on disk, env of the children, the loopback ports, process memory                                             | explicitly **out of scope** (comment: "Same-OS-user processes are out of scope: they can drive the loopback ports directly", `legacy/remote_ui.mjs:46-47`; vault header comment `legacy/remote_vault.mjs:1-13`) |
+| Tailnet peer                        | can reach the UI server through `tailscale serve` (`legacy/remote_supervisor.mjs:96`); without the pairing key: nothing | Host allow-list + pairing key + session cookie + POST Origin checks                                                                                                                                             |
+| Hostile web page on an allowed host | whatever that site's JS can do in the browser                                                                           | navigation/host guard (§4); `claimed in author notes, NOT found in code`: the page "can still do what that site allows" (no code — inherent)                                                                    |
 
 Trust boundaries in the code:
 
@@ -58,6 +58,7 @@ Trust boundaries in the code:
 ## 3. Mitigations
 
 ### 3.1 Pairing link
+
 - One-use by default, first pairing wins: `MAX_PAIRINGS = +env || 1`, counted before
   the async upstream call; window `PAIR_WINDOW_MIN` default 15 min from process start;
   wrong keys never consume a pairing (`legacy/remote_ui.mjs:48-49,549-550,564-565`).
@@ -75,6 +76,7 @@ Trust boundaries in the code:
 - Pairing key format enforced (24–64 hex) at startup (`legacy/remote_ui.mjs:29`).
 
 ### 3.2 Session cookie
+
 - `s=<48 hex>`; `HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=14400`
   (`legacy/remote_ui.mjs:557`); server-side single `SESS`, replaced by each new
   pairing, compared constant-time (`legacy/remote_ui.mjs:51-53,555`).
@@ -88,6 +90,7 @@ Trust boundaries in the code:
   `nosniff` (`legacy/remote_ui.mjs:61`).
 
 ### 3.3 Host / Origin / Sec-Fetch checks on the UI server
+
 - `Host` (with port) must be in `UI_HOSTS` else 421 — DNS-rebinding guard
   (`legacy/remote_ui.mjs:537-538`; `UI_HOSTS` = the machine's own tailscale DNS name +
   serve port, or loopback names when tailscale is off, `legacy/remote_supervisor.mjs:50`).
@@ -100,6 +103,7 @@ Trust boundaries in the code:
   CSRF-resistant combination: SameSite=Strict cookie + Origin + JSON content type.
 
 ### 3.4 Two-role tokens and the route gates on the gate server
+
 - Route-set gate, agent locked gate, phone locked gate, pre-unlock no-browser gate:
   `legacy/remote_login.mjs:416,418,419,421` (see `docs/api.md` §1.1). Until Done (or a
   restored session), every agent route except `status`/`close` is 403
@@ -110,6 +114,7 @@ Trust boundaries in the code:
   (`legacy/remote_login.mjs:295,600,612-620`).
 
 ### 3.5 Navigation guard (browser confinement)
+
 - URL rule `urlBlocked` (`legacy/remote_login.mjs:125-133`): only `https:`
   navigations; `data:`/`blob:`/`about:` blocked (except `about:blank`); no
   userinfo; top-level navigations additionally restricted to `navAllowed` = site
@@ -151,6 +156,7 @@ Trust boundaries in the code:
   (`legacy/remote_login.mjs:64-66,76-77,119-123,521-525`).
 
 ### 3.6 Vault crypto (`legacy/remote_vault.mjs`)
+
 - Key derivation: `scryptSync(passphrase, salt, 32, {N: 2^17, r: 8, p: 1, maxmem: 256 MiB})`
   (`legacy/remote_vault.mjs:22-25`).
 - `profile.vault` layout `RVLT1 | salt(16) | iv(12) | tag(16) | ciphertext`,
@@ -192,6 +198,7 @@ Trust boundaries in the code:
   `legacy/remote_vault.mjs:322-329`; called by the supervisor `legacy/remote_supervisor.mjs:35`).
 
 ### 3.7 TOTP + replay guard + lockout
+
 - RFC 6238 (SHA-1, 30 s step, 6 digits): `totp`/`hotp`/`verifyTotp`
   (`legacy/remote_vault.mjs:253-274`); `verifyTotp` accepts current step ±1 and
   rejects any `counter <= lastCounter` (replay), comparing every candidate with
@@ -212,6 +219,7 @@ Trust boundaries in the code:
   (`legacy/remote_ui.mjs:140, remote_vault.mjs:71`).
 
 ### 3.8 Passkey wrap (WebAuthn PRF / HKDF)
+
 - `passkey.enc` is plain JSON **by design**: `{v, credentialId, rpId, prfSalt, wrap, counter, createdAt}` —
   readable by anyone, useful to no one (`legacy/remote_vault.mjs:113-118`);
   shape-validated by `parsePasskeyState` (`legacy/remote_vault.mjs:145-153`).
@@ -230,6 +238,7 @@ Trust boundaries in the code:
   (`legacy/remote_ui.mjs:218`).
 
 ### 3.9 Capture hygiene
+
 - Nothing is captured before Done: the capture listener returns while `!loggedIn`
   (`legacy/remote_login.mjs:249`).
 - URL filter `SKIP_URL` (login/auth/token/otp/session/telemetry/… —
@@ -260,6 +269,7 @@ Trust boundaries in the code:
   pair-link **path** (`legacy/remote_supervisor.mjs:92`).
 
 ### 3.10 Supervisor lifecycle
+
 - One command starts gate, UI and the tailscale mapping; **any child exit or signal
   stops everything**, nothing is restarted (`legacy/remote_supervisor.mjs:80-81,103`);
   `stopAll` first POSTs `/close` to the gate (2.5 s timeout) and waits up to 10 s so
@@ -279,12 +289,13 @@ Trust boundaries in the code:
   and the hard unlock window `UNLOCK_MIN` (`legacy/remote_login.mjs:601-602`).
 - `claimed in author notes, NOT found in legacy code`: "a stack nobody paired with
   stops itself after the pair window" (PLAN §I7) — no such timer exists in
-  `legacy/`; the pair window only stops *new* pairings (`legacy/remote_ui.mjs:549`).
+  `legacy/`; the pair window only stops _new_ pairings (`legacy/remote_ui.mjs:549`).
 
 ## 4. Residual risks — what an attacker can still do
 
 **Attacker on the same machine / same OS user** (explicitly out of scope per the code
 comments `legacy/remote_ui.mjs:46-47`, `legacy/remote_vault.mjs:1-13`):
+
 - read both tokens from the children's environment and call the loopback ports
   directly, bypassing the UI server entirely;
 - read, delete or replace every file in the vault dir, including `lockout.json`
@@ -300,6 +311,7 @@ comments `legacy/remote_ui.mjs:46-47`, `legacy/remote_vault.mjs:1-13`):
   AES-256-GCM under a scrypt key (`legacy/remote_vault.mjs:22-103`).
 
 **Attacker on the tailnet** (can reach only the UI server, `legacy/remote_supervisor.mjs:96`):
+
 - without the pairing key: 403 everywhere except `GET /open` (`{open, until}` only)
   and the Host-gated 421/403s (`legacy/remote_ui.mjs:538-540,565,575-584`);
 - with a relayed link (the agent has to forward it): can win the single pairing if it
