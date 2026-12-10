@@ -1,6 +1,16 @@
 node_modules/
-.env
+.env*
 *.log
 *.bak*
 coverage/
 .tapin/
+*.vault
+*.enc
+agent.token
+pair_link*
+dev_log.jsonl
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini

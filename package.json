@@ -1,0 +1,45 @@
+{
+  "name": "tapin",
+  "version": "0.1.0-dev",
+  "private": true,
+  "description": "Human-gated authenticated browser session broker for AI agents",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "tapin": "src/cli/index.mjs"
+  },
+  "files": [
+    "src",
+    "sites",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "coverage": "node --test --experimental-test-coverage \"test/**/*.test.mjs\"",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "camoufox-js": "0.14.0",
+    "playwright-core": "1.62.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "eslint": "10.16.0",
+    "eslint-plugin-n": "18.6.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript": "7.0.2"
+  }
+}
