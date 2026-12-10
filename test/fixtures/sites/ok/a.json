@@ -1,0 +1,9 @@
+{
+  "id": "alpha",
+  "label": "Alpha",
+  "loginUrl": "https://alpha.example.com/login",
+  "hosts": ["^(?:[a-z0-9-]+\\.)*example\\.com$"],
+  "family": ["^(?:[a-z0-9-]+\\.)*example\\.com$", "^(?:[a-z0-9-]+\\.)*example-cdn\\.com$"],
+  "ssoHosts": ["^(?:[a-z0-9-]+\\.)*idp\\.example\\.com$"],
+  "notes": "fixture site alpha"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "same",
+  "label": "Same B",
+  "loginUrl": "https://b.example.com/",
+  "hosts": ["^(?:[a-z0-9-]+\\.)*example\\.com$"],
+  "family": ["^(?:[a-z0-9-]+\\.)*example\\.com$"],
+  "ssoHosts": []
+}

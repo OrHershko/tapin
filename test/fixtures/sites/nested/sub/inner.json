@@ -1,0 +1,8 @@
+{
+  "id": "inner",
+  "label": "Inner",
+  "loginUrl": "https://inner.example.net/",
+  "hosts": ["^(?:[a-z0-9-]+\\.)*example\\.net$"],
+  "family": ["^(?:[a-z0-9-]+\\.)*example\\.net$"],
+  "ssoHosts": []
+}
