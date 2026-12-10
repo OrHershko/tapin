@@ -24,7 +24,8 @@ import { ConfigError } from "../errors.mjs";
 
 /** @typedef {(bin: string, args: string[]) => ExecResult | Promise<ExecResult>} ExecFn */
 /** @typedef {(bin: string, args: string[], opts: object) => import("node:child_process").ChildProcess} SpawnFn */
-/** Minimal fetch shape (the global fetch satisfies it). @typedef {(url: string, init?: { signal?: AbortSignal, redirect?: "manual" | "follow" | "error" }) => Promise<{ status: number }>} FetchLike */
+/** Minimal fetch shape (the global fetch satisfies it).
+ * @typedef {(url: string, init?: { signal?: AbortSignal, redirect?: "manual" | "follow" | "error", method?: string, headers?: Record<string, string>, body?: string }) => Promise<{ status: number }>} FetchLike */
 
 /**
  * Default exec: synchronous `tailscale` invocation (used for `status --json` and `serve off`).
