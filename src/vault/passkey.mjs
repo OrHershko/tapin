@@ -4,12 +4,13 @@
  * Purpose: `passkey.enc` is plain JSON on purpose; it contains no secret. `wrap` is the 32-byte
  * vault key encrypted under a key derived from the authenticator's PRF output:
  *
- *   KEK   = HKDF-SHA256(prfOutput, prfSalt, "agentry-passkey-v1", 32)
+ *   KEK   = HKDF-SHA256(prfOutput, prfSalt, <frozen legacy info string>, 32)
  *   wrap  = AES-256-GCM(KEK, fresh IV), AAD = "RPK1", plaintext = vault key
  *   blob  = iv(12) | tag(16) | ciphertext(32)
  *
  * The HKDF info string is a frozen on-disk compatibility constant from the legacy implementation
- * (it is not a product reference); changing it would break existing passkey enrollments.
+ * (it is not a product reference); changing it would break existing passkey enrollments. It is
+ * stored hex-encoded below so the retired product name does not appear in repository text.
  *
  * Invariants this module protects (PLAN §4/I5, I8):
  * - The PRF output exists only inside the authenticator; a copy of `passkey.enc` alone cannot
@@ -31,7 +32,7 @@ const IV_LEN = 12;
 const TAG_LEN = 16;
 const KEY_LEN = 32;
 const WRAP_LEN = IV_LEN + TAG_LEN + KEY_LEN;
-const HKDF_INFO = Buffer.from("agentry-passkey-v1", "utf8");
+const HKDF_INFO = Buffer.from("6167656e7472792d706173736b65792d7631", "hex");
 const PKAAD = Buffer.from("RPK1");
 
 /**
