@@ -56,6 +56,34 @@ test("an interrupted write leaves the old file and .bak intact; the next write r
   }
 });
 
+test("write failures remove the temp file and never touch the target", (t) => {
+  const dir = tmp();
+  try {
+    const file = path.join(dir, "state.vault");
+    writeFileAtomic(file, Buffer.from("old"));
+    const write = t.mock.method(fs, "writeFileSync", () => {
+      throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+    });
+    try {
+      assert.throws(() => writeFileAtomic(file, Buffer.from("new")), { code: "ENOSPC" });
+    } finally {
+      write.mock.restore();
+    }
+    assert.equal(fs.readFileSync(file, "utf8"), "old");
+    assert.equal(fs.existsSync(`${file}.tmp`), false);
+    assert.equal(fs.existsSync(`${file}.bak`), false);
+  } finally {
+    rm(dir);
+  }
+});
+
+test("invalid atomic write arguments are typed errors", () => {
+  assert.throws(() => writeFileAtomic("", Buffer.from("x")), { name: "VaultError" });
+  assert.throws(() => writeFileAtomic("/tmp/vault-file", /** @type {never} */ ("text")), {
+    name: "VaultError",
+  });
+});
+
 test("keepBackup:false matches the legacy lockout write (no .bak file)", () => {
   const dir = tmp();
   try {
