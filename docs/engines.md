@@ -57,7 +57,7 @@ a new device.
 This is **session continuity**: one profile is meant to look like the same device
 across runs. It is not a promise about how any particular site classifies a browser,
 and it must not be described or used as a way to avoid a site's controls. No engine
-code rotates fingerprints, solves challenges, or adds stealth patches.
+code rotates fingerprints, solves challenges, or patches browser behaviour.
 
 ## Navigation guard
 

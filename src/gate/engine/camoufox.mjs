@@ -10,8 +10,8 @@
  * - a Playwright route additionally enforces the main-frame allowlist and request rules;
  * - popups are closed and service workers blocked;
  * - the fingerprint passed in is the fingerprint actually used (cloned, never mutated),
- *   so the caller can persist it for session continuity. This is device identity, not
- *   an evasion feature.
+ *   so the caller can persist it for session continuity. This is stable device identity
+ *   for session continuity, not a technique for changing how a site evaluates the browser.
  *
  * No browser module is imported here: the `camoufox-js` and `playwright-core` modules
  * are injected by `createEngine`, which keeps unit tests browser-free.
