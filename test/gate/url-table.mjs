@@ -69,6 +69,9 @@ export const PRIVATE_IPV6 = Object.freeze([
   "::ffff:192.168.1.1",
   "::ffff:169.254.169.254",
   "::ffff:127.0.0.1",
+  "::ffff:7f00:1",
+  "::ffff:a00:1",
+  "::ffff:a9fe:a9fe",
   "2001:db8::1",
   "ff02::1",
 ]);
