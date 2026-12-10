@@ -1,0 +1,27 @@
+{
+  "engine": "chromium",
+  "locale": "he-IL",
+  "home": "rel-home",
+  "sitesDir": "rel-sites",
+  "doneRedirect": "https://example.com/done",
+  "ui": {
+    "port": 1111,
+    "hosts": ["a.com", "b.co"],
+    "pairWindowMin": 10,
+    "maxPairings": 2
+  },
+  "gate": {
+    "port": 2222
+  },
+  "remote": {
+    "mode": "tailscale-serve",
+    "servePort": 443
+  },
+  "unlockMin": 60,
+  "idleMin": 5,
+  "ttlMin": 90,
+  "agent": {
+    "input": false,
+    "unsafeCredentialAccess": true
+  }
+}
