@@ -1,0 +1,9 @@
+{
+  "id": "example",
+  "label": "Example",
+  "loginUrl": "https://example.com/login",
+  "hosts": ["^(?:[a-z0-9-]+\\.)*example\\.com$"],
+  "family": ["^(?:[a-z0-9-]+\\.)*example\\.com$"],
+  "ssoHosts": [],
+  "notes": "Template for sites/<id>.json: copy it, then change id, label, loginUrl and the anchored regexes in hosts (the site's own navigable hostnames), family (every hostname whose cookies/localStorage belong to the site; must also match the loginUrl host) and ssoHosts (identity-provider hosts allowed for top-level navigation during login, empty = none). Patterns are anchored (^...$), at most 200 chars, must never match localhost or IP literals, and must not be backtracking-prone."
+}

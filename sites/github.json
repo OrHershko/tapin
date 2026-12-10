@@ -1,0 +1,13 @@
+{
+  "id": "github",
+  "label": "GitHub",
+  "loginUrl": "https://github.com/login",
+  "hosts": ["^(?:[a-z0-9-]+\\.)*github\\.com$"],
+  "family": [
+    "^(?:[a-z0-9-]+\\.)*github\\.com$",
+    "^(?:[a-z0-9-]+\\.)*githubassets\\.com$",
+    "^(?:[a-z0-9-]+\\.)*githubusercontent\\.com$"
+  ],
+  "ssoHosts": [],
+  "notes": "github.com plus its asset hosts (githubassets.com, githubusercontent.com) share one session family. No SSO hosts."
+}
