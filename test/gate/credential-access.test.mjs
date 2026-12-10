@@ -20,6 +20,7 @@ const registry = loadSitesDir(SITES_DIR);
  * @param {boolean} [options.enabled]
  * @param {string[]} [options.selected]
  * @param {string} [options.startSite]
+ * @param {() => boolean} [options.shouldRecord]
  * @returns {{ access: import("../../src/gate/credential-access.mjs").CredentialAccess, emit: (request: import("../../src/gate/engine/types.mjs").RequestInfo) => void, unsubscribed: () => boolean }}
  */
 function scope(options = {}) {
@@ -55,6 +56,7 @@ function scope(options = {}) {
     session,
     enabled: options.enabled ?? true,
     now: () => 1_700_000_000_000,
+    shouldRecord: options.shouldRecord,
   });
   return {
     access,
@@ -129,6 +131,16 @@ test("reqlog keeps metadata only, filters by scope, honours n/grep and the 300 c
   const all = access.query({ n: "300" });
   assert.equal(all.length, MAX_REQLOG_ENTRIES);
   assert.equal(all[0].url, "https://www.example.com/api/5");
+});
+
+test("recording is additionally gated on the agent being open (nothing before Done)", () => {
+  let open = false;
+  const gated = scope({ shouldRecord: () => open });
+  gated.emit(info("https://www.example.com/login"));
+  assert.equal(gated.access.size, 0);
+  open = true;
+  gated.emit(info("https://www.example.com/api"));
+  assert.equal(gated.access.size, 1);
 });
 
 test("disabled access never subscribes and clear unsubscribes and empties", () => {

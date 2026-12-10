@@ -143,6 +143,7 @@ function createUnlockerFor(options) {
         session,
         enabled: boot.config.agent.unsafeCredentialAccess,
         now: options.now,
+        shouldRecord: () => state.phase === "unlocked" && state.agentGate,
       });
     },
     startUnlockWindow: () => options.context.timers?.startUnlockWindow(),

@@ -57,6 +57,7 @@ export const MAX_REQLOG_ENTRIES = 300;
  * @param {Session | null} options.session
  * @param {boolean} options.enabled
  * @param {() => number} options.now
+ * @param {(() => boolean)} [options.shouldRecord] Gate on the agent being open (Done/restored)
  * @returns {CredentialAccess}
  */
 export function createCredentialAccess(options) {
@@ -67,10 +68,10 @@ export function createCredentialAccess(options) {
   const entries = [];
   /** @type {(() => void) | null} */
   let unsubscribe = null;
-
+  const shouldRecord = options.shouldRecord ?? (() => true);
   if (options.enabled && options.session) {
     unsubscribe = options.session.onRequest((request) => {
-      if (!urlAllowed(request.url)) return;
+      if (!shouldRecord() || !urlAllowed(request.url)) return;
       entries.push({
         at: new Date(options.now()).toISOString(),
         url: request.url,
