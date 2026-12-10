@@ -1,0 +1,8 @@
+{
+  "id": "bad",
+  "label": "Bad",
+  "loginUrl": "https://bad.example.com/",
+  "hosts": ["^127\\.0\\.0\\.1$"],
+  "family": ["^(?:[a-z0-9-]+\\.)*example\\.com$"],
+  "ssoHosts": []
+}

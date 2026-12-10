@@ -1,0 +1,8 @@
+{
+  "id": "beta",
+  "label": "Beta",
+  "loginUrl": "https://beta.test/login",
+  "hosts": ["^beta\\.test$"],
+  "family": ["^beta\\.test$"],
+  "ssoHosts": []
+}

@@ -1,0 +1,8 @@
+{
+  "id": "top",
+  "label": "Top",
+  "loginUrl": "https://top.example.org/",
+  "hosts": ["^(?:[a-z0-9-]+\\.)*example\\.org$"],
+  "family": ["^(?:[a-z0-9-]+\\.)*example\\.org$"],
+  "ssoHosts": []
+}
