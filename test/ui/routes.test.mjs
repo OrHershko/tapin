@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { get, pair, post, request, startTestUi } from "./helpers.mjs";
+import { createLogger } from "../../src/logger.mjs";
+import { startUi } from "../../src/ui/index.mjs";
+import { get, pair, post, request, startTestUi, startStubGate, tempVaultDir } from "./helpers.mjs";
+import fs from "node:fs";
 
 /** Routes the legacy UI proxied or handled that must NOT exist on the UI server. */
 const REMOVED_ROUTES = [
@@ -278,4 +281,52 @@ test("URLs: overlong request targets answer 414", async (t) => {
   t.after(() => fx.close());
   const response = await request(fx.port, `/${"a".repeat(3000)}`);
   assert.equal(response.status, 414);
+});
+
+test("page: a missing default page module answers 500 instead of stopping the server", async (t) => {
+  const gate = await startStubGate();
+  const dir = tempVaultDir();
+  const ui = await startUi(
+    {
+      role: "ui",
+      config: {
+        home: dir,
+        engine: "camoufox",
+        locale: "en",
+        sitesDir: dir,
+        doneRedirect: null,
+        ui: { port: 0, hosts: [], pairWindowMin: 15, maxPairings: 1 },
+        gate: { port: gate.port },
+        remote: { mode: "none", servePort: 8445 },
+        unlockMin: 30,
+        idleMin: 15,
+        ttlMin: 30,
+        agent: { input: true, unsafeCredentialAccess: false },
+      },
+      secrets: {
+        phoneToken: "0123456789abcdef0123456789abcdef",
+        pairKey: "fedcba9876543210fedcba9876543210",
+      },
+      gatePort: gate.port,
+      vaultDir: dir,
+      uiHosts: ["127.0.0.1"],
+      siteLabels: { alpha: "Alpha" },
+    },
+    {
+      logger: createLogger({ sink: () => {} }),
+      sleep: async () => {},
+      port: 0,
+    },
+  );
+  t.after(async () => {
+    await ui.close("test");
+    await gate.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const cookie = await pair(ui.port);
+  const response = await get(ui.port, cookie, "");
+  assert.equal(response.status, 500);
+  assert.match(response.body, /page unavailable/);
+  const asset = await request(ui.port, "/assets/page.js", { headers: { cookie } });
+  assert.equal(asset.status, 500);
 });
