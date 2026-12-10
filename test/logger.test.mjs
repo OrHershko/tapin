@@ -116,4 +116,8 @@ test("rejects an unknown level", () => {
     () => createLogger({ level: /** @type {any} */ ("verbose") }),
     /Unknown log level: verbose/,
   );
+  assert.throws(
+    () => createLogger({ level: /** @type {any} */ ("toString") }),
+    /Unknown log level: toString/,
+  );
 });

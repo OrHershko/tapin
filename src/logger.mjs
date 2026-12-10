@@ -150,7 +150,7 @@ function makeLogger(level, sink, now, bindings) {
  */
 export function createLogger(options = {}) {
   const level = options.level ?? "info";
-  if (!(level in LEVELS)) throw new TypeError(`Unknown log level: ${String(level)}`);
+  if (!Object.hasOwn(LEVELS, level)) throw new TypeError(`Unknown log level: ${String(level)}`);
   return makeLogger(
     level,
     options.sink ?? writeStderr,
