@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Fake `tailscale` CLI for tests — the real tailscale is NEVER used (PLAN §3.3).
+# State dir: $FAKE_TS_STATE (default: a fresh mktemp dir). DNS name: $FAKE_TS_DNS.
+#   status --json                 -> prints a healthy MagicDNS+HTTPS-certs status JSON
+#   serve --https=<p> <url>       -> records the mapping in serve.log, then blocks (foreground child)
+#   serve --https=<p> off         -> records the removal in off.log, exits 0
+set -u
+state="${FAKE_TS_STATE:-$(mktemp -d)}"
+mkdir -p "$state"
+cmd="${1:-}"
+case "$cmd" in
+  status)
+    dns="${FAKE_TS_DNS:-fakehost.tail1234.ts.net.}"
+    printf '{"BackendState":"Running","CertDomains":["tail1234.ts.net"],"Self":{"Online":true,"DNSName":"%s","HostName":"fakehost"}}\n' "$dns"
+    ;;
+  serve)
+    port="${2:-}"
+    if [ "${3:-}" = "off" ]; then
+      printf 'off %s\n' "$port" >>"$state/off.log"
+      exit 0
+    fi
+    printf 'serve %s %s\n' "$port" "${3:-}" >>"$state/serve.log"
+    # foreground child: lives until killed (no --bg semantics needed here)
+    while :; do sleep 3600; done
+    ;;
+  *)
+    exit 1
+    ;;
+esac
