@@ -170,83 +170,35 @@ test("parseFlags parses every flag", () => {
   });
 });
 
-table("ui.pairFragment", [
-  ["default null", () => assert.equal(L().ui.pairFragment, null)],
-  [
-    "file value",
-    () =>
-      assert.equal(
-        L({ readFile: jsonFile({ ui: { pairFragment: "app.done" } }) }).ui.pairFragment,
-        "app.done",
-      ),
-  ],
-  [
-    "env value",
-    () =>
-      assert.equal(
-        L({ env: { TAPIN_UI_PAIR_FRAGMENT: "env_frag-1" } }).ui.pairFragment,
-        "env_frag-1",
-      ),
-  ],
-  [
-    "flag value",
-    () => assert.equal(L({ argv: ["--pair-fragment", "flag.frag"] }).ui.pairFragment, "flag.frag"),
-  ],
-  [
-    "flag beats env beats file",
-    () =>
-      assert.equal(
-        L({
-          readFile: jsonFile({ ui: { pairFragment: "file" } }),
-          env: { TAPIN_UI_PAIR_FRAGMENT: "env" },
-          argv: ["--pair-fragment", "flag"],
-        }).ui.pairFragment,
-        "flag",
-      ),
-  ],
-  [
-    "file null",
-    () =>
-      assert.equal(L({ readFile: jsonFile({ ui: { pairFragment: null } }) }).ui.pairFragment, null),
-  ],
-  [
-    "file invalid chars",
-    () =>
-      throwsConfig(
-        () => L({ readFile: jsonFile({ ui: { pairFragment: "a b" } }) }),
-        "ui.pairFragment",
-      ),
-  ],
-  [
-    "file too long",
-    () =>
-      throwsConfig(
-        () => L({ readFile: jsonFile({ ui: { pairFragment: "x".repeat(65) } }) }),
-        "ui.pairFragment",
-      ),
-  ],
-  [
-    "file wrong type",
-    () =>
-      throwsConfig(() => L({ readFile: jsonFile({ ui: { pairFragment: 5 } }) }), "ui.pairFragment"),
-  ],
-  [
-    "env invalid",
-    () => throwsConfig(() => L({ env: { TAPIN_UI_PAIR_FRAGMENT: "a/b" } }), "ui.pairFragment"),
-  ],
-  [
-    "flag invalid",
-    () => throwsConfig(() => L({ argv: ["--pair-fragment", ""] }), "--pair-fragment"),
-  ],
-  [
-    "all 64 allowed chars",
-    () => {
-      const frag = L({ argv: ["--pair-fragment", "aZ09._~-".repeat(8)] }).ui.pairFragment;
-      assert.ok(typeof frag === "string");
-      assert.equal(frag.length, 64);
-    },
-  ],
-]);
+test("ui.pairFragment: default, file, env, flag, precedence, validation", () => {
+  assert.equal(L().ui.pairFragment, null);
+  assert.equal(
+    L({ readFile: jsonFile({ ui: { pairFragment: "app.done" } }) }).ui.pairFragment,
+    "app.done",
+  );
+  assert.equal(L({ readFile: jsonFile({ ui: { pairFragment: null } }) }).ui.pairFragment, null);
+  assert.equal(L({ env: { TAPIN_UI_PAIR_FRAGMENT: "env_frag-1" } }).ui.pairFragment, "env_frag-1");
+  assert.equal(L({ argv: ["--pair-fragment", "flag.frag"] }).ui.pairFragment, "flag.frag");
+  assert.equal(
+    L({
+      readFile: jsonFile({ ui: { pairFragment: "file" } }),
+      env: { TAPIN_UI_PAIR_FRAGMENT: "env" },
+      argv: ["--pair-fragment", "flag"],
+    }).ui.pairFragment,
+    "flag",
+  );
+  const frag = L({ argv: ["--pair-fragment", "aZ09._~-".repeat(8)] }).ui.pairFragment;
+  assert.ok(typeof frag === "string");
+  assert.equal(frag.length, 64);
+  throwsConfig(() => L({ readFile: jsonFile({ ui: { pairFragment: "a b" } }) }), "ui.pairFragment");
+  throwsConfig(
+    () => L({ readFile: jsonFile({ ui: { pairFragment: "x".repeat(65) } }) }),
+    "ui.pairFragment",
+  );
+  throwsConfig(() => L({ readFile: jsonFile({ ui: { pairFragment: 5 } }) }), "ui.pairFragment");
+  throwsConfig(() => L({ env: { TAPIN_UI_PAIR_FRAGMENT: "a/b" } }), "ui.pairFragment");
+  throwsConfig(() => L({ argv: ["--pair-fragment", ""] }), "--pair-fragment");
+});
 
 test("parseFlags empty argv and --flag=value form; --site not in Config", () => {
   assert.deepEqual(parseFlags([]), {});

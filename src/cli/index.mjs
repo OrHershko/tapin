@@ -4,29 +4,42 @@
  * tapin command-line entry point: the command dispatch table and usage text only.
  * PLAN §3: this is the only place that prints unconditionally and calls process.exit;
  * each command module exports run(argv, options) and returns an exit code.
+ * Config/usage errors thrown by any command exit 2 with the ConfigError/UsageError
+ * message (which names the offending file or flag).
  */
+
+import { TapinError } from "../errors.mjs";
+import { formatError } from "./common.mjs";
 
 const VERSION = "0.1.0-dev";
 
 const USAGE = `usage: tapin <command> [options]
 
 commands:
+  start --site <id>[,<id>] [--config f] [--home d] [--engine e] [--locale l] [--remote mode]
+        [--ui-port n] [--gate-port n] [--pair-fragment s] [--unsafe-credential-access]
+                                                                    start the stack, print READY pair_link_file=<path>
   status [--home dir] [--config file]                          print the running stack's status JSON
   close  [--home dir] [--config file]                          close the running stack
   wait --event unlocked|done [--timeout s] [--home dir] [--config file]
+  sites  [--home dir] [--config file]                          list registry site ids/labels/login hosts
+  config [--home dir] [--config file] [--schema]               print the effective config (secrets-free)
   mcp    [--home dir] [--config file]                          run the MCP server on stdio
 
 options:
   --home dir      tapin home directory (default: $TAPIN_HOME or the platform state dir)
-  --config file   config file path (used when src/config.mjs provides loadConfig)
+  --config file   config file path (flags > env TAPIN_* > file > defaults)
 
-exit codes: 0 ok, 1 failure, 2 usage, 3 timeout, 4 no running stack`;
+exit codes: 0 ok, 1 failure, 2 usage/config, 3 timeout, 4 no running stack`;
 
 /** @type {Record<string, string>} command name -> module path relative to this file */
 const COMMANDS = {
+  start: "./start.mjs",
   status: "./status.mjs",
   close: "./close.mjs",
   wait: "./wait.mjs",
+  sites: "./sites.mjs",
+  config: "./config.mjs",
   mcp: "./mcp.mjs",
 };
 
@@ -56,7 +69,9 @@ async function main() {
 main().then(
   (code) => process.exit(code),
   (err) => {
-    process.stderr.write(`tapin: ${err instanceof Error ? err.message : String(err)}\n`);
-    process.exit(1);
+    const usage =
+      err instanceof TapinError && (err.code === "CONFIG_ERROR" || err.code === "USAGE_ERROR");
+    process.stderr.write(`${formatError(err)}\n`);
+    process.exit(usage ? 2 : 1);
   },
 );

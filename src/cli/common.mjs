@@ -5,10 +5,11 @@
  * `run(argv, options)` and RETURNS an exit code; index.mjs performs the single process.exit.
  */
 
+import { loadConfig } from "../config.mjs";
 import { LockedError, TapinError } from "../errors.mjs";
 import { createLogger } from "../logger.mjs";
 import { createStackContext } from "../mcp/server.mjs";
-import { readStackFile, resolveHome, stackFilePath } from "../run/stack-file.mjs";
+import { readStackFile, stackFilePath } from "../run/stack-file.mjs";
 
 /** Exit codes (brief W2e): 0 ok, 1 failure, 2 usage, 3 timeout, 4 no running stack. */
 export const EXIT = Object.freeze({ OK: 0, FAILURE: 1, USAGE: 2, TIMEOUT: 3, NO_STACK: 4 });
@@ -168,15 +169,44 @@ export function formatError(err) {
 }
 
 /**
- * Resolve the home directory from the parsed flags.
+ * Rebuild the CLI argv that loadConfig understands from the parsed per-command flags.
+ *
+ * @param {ParsedFlags} flags
+ * @returns {string[]}
+ */
+export function cliArgv(flags) {
+  /** @type {string[]} */
+  const argv = [];
+  if (flags.config !== undefined) argv.push("--config", flags.config);
+  if (flags.home !== undefined) argv.push("--home", flags.home);
+  return argv;
+}
+
+/**
+ * Load the REAL effective config for a command: flags > env > file > defaults
+ * (PLAN §5.1). A bad file, env var or flag throws ConfigError, which index.mjs maps to
+ * exit code 2 with the message and path.
+ *
+ * @param {ParsedFlags} flags
+ * @param {NodeJS.ProcessEnv} env
+ * @param {import("../logger.mjs").Logger} [_logger]
+ * @returns {Promise<import("../config.mjs").Config>}
+ */
+export async function loadCliConfig(flags, env, _logger) {
+  return loadConfig({ argv: cliArgv(flags), env });
+}
+
+/**
+ * Resolve the home directory from the parsed flags through the real loadConfig, so
+ * `--home`, `TAPIN_HOME`, `<home>/config.json` and `--config <file>` are all honoured.
  *
  * @param {ParsedFlags} flags
  * @param {NodeJS.ProcessEnv} env
  * @param {import("../logger.mjs").Logger} logger
  * @returns {Promise<string>}
  */
-export function homeFromFlags(flags, env, logger) {
-  return resolveHome({ home: flags.home, config: flags.config, env, logger });
+export async function homeFromFlags(flags, env, logger) {
+  return (await loadCliConfig(flags, env, logger)).home;
 }
 
 /**

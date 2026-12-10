@@ -68,13 +68,9 @@ function bad(at, expect, v) {
   throw new ConfigError(`${at}: expected ${expect}, got ${JSON.stringify(v) ?? String(v)}`);
 }
 /** @param {unknown} e @returns {string} */
-function msgOf(e) {
-  return e instanceof Error ? e.message : String(e);
-}
+const msgOf = (e) => (e instanceof Error ? e.message : String(e));
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
-function isPlainObject(v) {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+const isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 /** @param {Record<string, unknown>} target @param {string[]} keys @param {unknown} value */
 function setDeep(target, keys, value) {
   /** @type {Record<string, unknown>} */
@@ -124,9 +120,8 @@ const VALIDATORS = {
     return [...v];
   },
   pairFragment: (v, at) => {
-    if (v === null) return null;
-    if (typeof v === "string" && PAIR_FRAGMENT_RE.test(v)) return v;
-    return bad(at, "null or a fragment of 1..64 chars [A-Za-z0-9._~-]", v);
+    if (v === null || (typeof v === "string" && PAIR_FRAGMENT_RE.test(v))) return v;
+    return bad(at, "null or ^[A-Za-z0-9._~-]{1,64}$", v);
   },
   redirect: (v, at) => {
     if (v === null) return null;
