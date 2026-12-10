@@ -33,6 +33,7 @@ test("public surface exports the whole vault API and the frozen file names", () 
     "verifyTotp",
     "wrapVaultKey",
     "writeFileAtomic",
+    "writeVaultAtomic",
     "writeVaultFile",
   ];
   for (const name of names) {

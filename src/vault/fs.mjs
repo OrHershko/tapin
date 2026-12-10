@@ -136,6 +136,18 @@ function fsyncDirectory(dir) {
 }
 
 /**
+ * Legacy name for `writeFileAtomic`, kept so extracted call sites do not need a rename. It takes
+ * a full path and trusts it; callers with a caller-supplied name must use `writeVaultFile`.
+ *
+ * @param {string} file Absolute target path.
+ * @param {Buffer} buf Bytes to write.
+ * @returns {void}
+ */
+export function writeVaultAtomic(file, buf) {
+  writeFileAtomic(file, buf);
+}
+
+/**
  * Write a named file inside the vault directory.
  *
  * @param {string} dir

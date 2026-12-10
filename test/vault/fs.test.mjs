@@ -8,6 +8,7 @@ import {
   readVaultFile,
   resolveVaultFile,
   writeFileAtomic,
+  writeVaultAtomic,
   writeVaultFile,
 } from "../../src/vault/fs.mjs";
 
@@ -19,7 +20,7 @@ test("atomic write keeps .bak, leaves no .tmp and uses 0600", () => {
   const dir = tmp();
   try {
     const file = path.join(dir, "state.vault");
-    writeFileAtomic(file, Buffer.from("one"));
+    writeVaultAtomic(file, Buffer.from("one"));
     writeFileAtomic(file, Buffer.from("two"));
     assert.equal(fs.readFileSync(file, "utf8"), "two");
     assert.equal(fs.readFileSync(`${file}.bak`, "utf8"), "one");
