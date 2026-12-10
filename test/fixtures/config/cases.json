@@ -1,0 +1,736 @@
+{
+  "value": [
+    [
+      "f",
+      "engine chromium",
+      {
+        "engine": "chromium"
+      },
+      "engine",
+      "chromium"
+    ],
+    [
+      "f",
+      "port 443",
+      {
+        "gate": {
+          "port": 443
+        }
+      },
+      "gate.port",
+      443
+    ],
+    [
+      "f",
+      "servePort 8445",
+      {
+        "remote": {
+          "servePort": 8445
+        }
+      },
+      "remote.servePort",
+      8445
+    ],
+    [
+      "f",
+      "port 1",
+      {
+        "ui": {
+          "port": 1
+        }
+      },
+      "ui.port",
+      1
+    ],
+    [
+      "f",
+      "pairWindowMin 1",
+      {
+        "ui": {
+          "pairWindowMin": 1
+        }
+      },
+      "ui.pairWindowMin",
+      1
+    ],
+    [
+      "f",
+      "redirect app scheme",
+      {
+        "doneRedirect": "myapp://x"
+      },
+      "doneRedirect",
+      "myapp://x"
+    ],
+    [
+      "f",
+      "redirect https",
+      {
+        "doneRedirect": "https://e.co/d"
+      },
+      "doneRedirect",
+      "https://e.co/d"
+    ],
+    [
+      "e",
+      "port 65535",
+      {
+        "TAPIN_UI_PORT": "65535"
+      },
+      "ui.port",
+      65535
+    ],
+    [
+      "e",
+      "minutes 1440",
+      {
+        "TAPIN_TTL_MIN": "1440"
+      },
+      "ttlMin",
+      1440
+    ],
+    [
+      "e",
+      "locale en-US",
+      {
+        "TAPIN_LOCALE": "en-US"
+      },
+      "locale",
+      "en-US"
+    ],
+    [
+      "e",
+      "bool TRUE",
+      {
+        "TAPIN_AGENT_INPUT": "TRUE"
+      },
+      "agent.input",
+      true
+    ],
+    [
+      "e",
+      "bool 0",
+      {
+        "TAPIN_AGENT_UNSAFE_CREDENTIAL_ACCESS": "0"
+      },
+      "agent.unsafeCredentialAccess",
+      false
+    ],
+    [
+      "e",
+      "hosts csv",
+      {
+        "TAPIN_UI_HOSTS": "a.com, b.co"
+      },
+      "ui.hosts",
+      ["a.com", "b.co"]
+    ],
+    [
+      "e",
+      "redirect https",
+      {
+        "TAPIN_DONE_REDIRECT": "https://e.co/d"
+      },
+      "doneRedirect",
+      "https://e.co/d"
+    ],
+    [
+      "e",
+      "maxPairings",
+      {
+        "TAPIN_UI_MAX_PAIRINGS": "3"
+      },
+      "ui.maxPairings",
+      3
+    ],
+    [
+      "e",
+      "home relative",
+      {
+        "TAPIN_HOME": "rel"
+      },
+      "home",
+      "/work/rel"
+    ],
+    [
+      "e",
+      "sitesDir",
+      {
+        "TAPIN_SITES_DIR": "/s"
+      },
+      "sitesDir",
+      "/s"
+    ],
+    [
+      "e",
+      "empty env ignored",
+      {
+        "TAPIN_UI_PORT": ""
+      },
+      "ui.port",
+      9341
+    ],
+    ["a", "locale he", ["--locale", "he"], "locale", "he"],
+    ["a", "remote", ["--remote", "tailscale-serve"], "remote.mode", "tailscale-serve"],
+    ["a", "unsafe flag", ["--unsafe-credential-access"], "agent.unsafeCredentialAccess", true],
+    [
+      "a",
+      "unsafe =false",
+      ["--unsafe-credential-access=false"],
+      "agent.unsafeCredentialAccess",
+      false
+    ],
+    ["a", "engine= form", ["--engine=chromium"], "engine", "chromium"],
+    ["a", "home", ["--home", "/h"], "home", "/h"],
+    ["a", "home relative", ["--home", "relhome"], "home", "/work/relhome"]
+  ],
+  "error": [
+    [
+      "f",
+      "unknown root key",
+      {
+        "bogus": 1
+      },
+      "unknown config key \"bogus\""
+    ],
+    [
+      "f",
+      "unknown nested key",
+      {
+        "ui": {
+          "bogus": 1
+        }
+      },
+      "\"ui.bogus\""
+    ],
+    [
+      "f",
+      "secret key root",
+      {
+        "apiToken": "x"
+      },
+      "never hold secrets"
+    ],
+    [
+      "f",
+      "secret key nested",
+      {
+        "ui": {
+          "password": "x"
+        }
+      },
+      "ui.password"
+    ],
+    [
+      "f",
+      "secret key plain",
+      {
+        "key": "x"
+      },
+      "never hold secrets"
+    ],
+    [
+      "f",
+      "leaf as object",
+      {
+        "ui": {
+          "port": {}
+        }
+      },
+      "not object"
+    ],
+    [
+      "f",
+      "group as scalar",
+      {
+        "ui": 5
+      },
+      "not a JSON object"
+    ],
+    [
+      "f",
+      "bad engine",
+      {
+        "engine": "firefox"
+      },
+      "camoufox|chromium"
+    ],
+    [
+      "f",
+      "port 0",
+      {
+        "ui": {
+          "port": 0
+        }
+      },
+      "1..65535"
+    ],
+    [
+      "f",
+      "port 65536",
+      {
+        "gate": {
+          "port": 65536
+        }
+      },
+      "1..65535"
+    ],
+    [
+      "f",
+      "port float",
+      {
+        "gate": {
+          "port": 1.5
+        }
+      },
+      "integer port"
+    ],
+    [
+      "f",
+      "port string",
+      {
+        "ui": {
+          "port": "80"
+        }
+      },
+      "integer port"
+    ],
+    [
+      "f",
+      "minutes 0",
+      {
+        "unlockMin": 0
+      },
+      "1..1440"
+    ],
+    [
+      "f",
+      "minutes 1441",
+      {
+        "ttlMin": 1441
+      },
+      "1..1440"
+    ],
+    [
+      "f",
+      "maxPairings 0",
+      {
+        "ui": {
+          "maxPairings": 0
+        }
+      },
+      "positive integer"
+    ],
+    [
+      "f",
+      "locale EN",
+      {
+        "locale": "EN"
+      },
+      "locale"
+    ],
+    [
+      "f",
+      "locale en-us",
+      {
+        "locale": "en-us"
+      },
+      "locale"
+    ],
+    [
+      "f",
+      "bad remote mode",
+      {
+        "remote": {
+          "mode": "ssh"
+        }
+      },
+      "none|tailscale-serve"
+    ],
+    [
+      "f",
+      "hosts scheme",
+      {
+        "ui": {
+          "hosts": ["https://a.com"]
+        }
+      },
+      "bare hostnames"
+    ],
+    [
+      "f",
+      "hosts path",
+      {
+        "ui": {
+          "hosts": ["a.com/x"]
+        }
+      },
+      "bare hostnames"
+    ],
+    [
+      "f",
+      "hosts wildcard",
+      {
+        "ui": {
+          "hosts": ["*.a.com"]
+        }
+      },
+      "bare hostnames"
+    ],
+    [
+      "f",
+      "hosts not array",
+      {
+        "ui": {
+          "hosts": "a.com"
+        }
+      },
+      "bare hostnames"
+    ],
+    [
+      "f",
+      "bool string",
+      {
+        "agent": {
+          "input": "yes"
+        }
+      },
+      "true|false"
+    ],
+    [
+      "f",
+      "redirect javascript:",
+      {
+        "doneRedirect": "javascript:alert(1)"
+      },
+      "app scheme"
+    ],
+    [
+      "f",
+      "redirect data:",
+      {
+        "doneRedirect": "data:text/html,x"
+      },
+      "app scheme"
+    ],
+    [
+      "f",
+      "redirect file:",
+      {
+        "doneRedirect": "file:///etc/passwd"
+      },
+      "app scheme"
+    ],
+    [
+      "f",
+      "redirect http:",
+      {
+        "doneRedirect": "http://example.com/"
+      },
+      "app scheme"
+    ],
+    [
+      "f",
+      "redirect http loopback",
+      {
+        "doneRedirect": "http://127.0.0.1:9340/x"
+      },
+      "app scheme"
+    ],
+    [
+      "f",
+      "redirect https loopback",
+      {
+        "doneRedirect": "https://localhost:9341/"
+      },
+      "non-loopback"
+    ],
+    [
+      "f",
+      "redirect ipv6 loopback",
+      {
+        "doneRedirect": "https://[::1]/"
+      },
+      "non-loopback"
+    ],
+    [
+      "f",
+      "redirect no host",
+      {
+        "doneRedirect": "myapp:"
+      },
+      "non-loopback host"
+    ],
+    [
+      "f",
+      "redirect garbage",
+      {
+        "doneRedirect": "not a url"
+      },
+      "valid URL"
+    ],
+    [
+      "f",
+      "redirect number",
+      {
+        "doneRedirect": 5
+      },
+      "null or a URL"
+    ],
+    [
+      "e",
+      "unknown var",
+      {
+        "TAPIN_UI_PRT": "1"
+      },
+      "\"TAPIN_UI_PRT\""
+    ],
+    [
+      "e",
+      "secret var",
+      {
+        "TAPIN_PASSWORD": "x"
+      },
+      "secret-like"
+    ],
+    [
+      "e",
+      "bad bool",
+      {
+        "TAPIN_AGENT_INPUT": "yes"
+      },
+      "1|true|0|false"
+    ],
+    [
+      "e",
+      "bad port",
+      {
+        "TAPIN_UI_PORT": "12.5"
+      },
+      "an integer"
+    ],
+    [
+      "e",
+      "bad hosts",
+      {
+        "TAPIN_UI_HOSTS": "a.com,,b.com"
+      },
+      "bare hostnames"
+    ],
+    [
+      "e",
+      "bad locale",
+      {
+        "TAPIN_LOCALE": "english"
+      },
+      "locale"
+    ],
+    ["a", "unknown flag", ["--bogus"], "unknown flag \"--bogus\""],
+    ["a", "positional arg", ["hello"], "unexpected arg \"hello\""],
+    ["a", "missing value", ["--engine"], "requires a value"],
+    ["a", "bad port", ["--ui-port", "0"], "1..65535"],
+    ["a", "bad engine", ["--engine", "firefox"], "camoufox|chromium"],
+    ["a", "bad remote", ["--remote", "ssh"], "none|tailscale-serve"],
+    ["a", "bad site id", ["--site", "1bad"], "valid site id"],
+    ["a", "bad locale", ["--locale", "EN"], "locale"],
+    ["a", "bad bool", ["--unsafe-credential-access=maybe"], "1|true|0|false"]
+  ],
+  "precedence": [
+    [
+      "file>default",
+      {
+        "f": {
+          "ui": {
+            "port": 1111
+          }
+        }
+      },
+      "ui.port",
+      1111
+    ],
+    [
+      "env>file",
+      {
+        "f": {
+          "ui": {
+            "port": 1111
+          }
+        },
+        "e": {
+          "TAPIN_UI_PORT": "2222"
+        }
+      },
+      "ui.port",
+      2222
+    ],
+    [
+      "flag>env",
+      {
+        "e": {
+          "TAPIN_UI_PORT": "2222"
+        },
+        "a": ["--ui-port", "3333"]
+      },
+      "ui.port",
+      3333
+    ],
+    [
+      "flag>file",
+      {
+        "f": {
+          "locale": "he"
+        },
+        "a": ["--locale", "en-US"]
+      },
+      "locale",
+      "en-US"
+    ],
+    [
+      "env>default",
+      {
+        "e": {
+          "TAPIN_UNLOCK_MIN": "99"
+        }
+      },
+      "unlockMin",
+      99
+    ],
+    [
+      "env home>file home",
+      {
+        "f": {
+          "home": "filehome"
+        },
+        "e": {
+          "TAPIN_HOME": "/envhome"
+        }
+      },
+      "home",
+      "/envhome"
+    ],
+    [
+      "flag home>env home",
+      {
+        "e": {
+          "TAPIN_HOME": "/envhome"
+        },
+        "a": ["--home", "/flaghome"]
+      },
+      "home",
+      "/flaghome"
+    ],
+    [
+      "flag remote>file remote",
+      {
+        "f": {
+          "remote": {
+            "mode": "tailscale-serve"
+          }
+        },
+        "a": ["--remote", "none"]
+      },
+      "remote.mode",
+      "none"
+    ],
+    [
+      "env bool>file bool",
+      {
+        "f": {
+          "agent": {
+            "input": false
+          }
+        },
+        "e": {
+          "TAPIN_AGENT_INPUT": "1"
+        }
+      },
+      "agent.input",
+      true
+    ]
+  ],
+  "home": [
+    [
+      "linux xdg",
+      {
+        "env": {
+          "XDG_STATE_HOME": "/xdg"
+        },
+        "platform": "linux",
+        "homedir": "/h"
+      },
+      "/xdg/tapin"
+    ],
+    [
+      "linux default",
+      {
+        "env": {},
+        "platform": "linux",
+        "homedir": "/h"
+      },
+      "/h/.local/state/tapin"
+    ],
+    [
+      "darwin xdg",
+      {
+        "env": {
+          "XDG_STATE_HOME": "/xdg"
+        },
+        "platform": "darwin",
+        "homedir": "/h"
+      },
+      "/xdg/tapin"
+    ],
+    [
+      "darwin default",
+      {
+        "env": {},
+        "platform": "darwin",
+        "homedir": "/h"
+      },
+      "/h/.local/state/tapin"
+    ],
+    [
+      "win32 LAPD",
+      {
+        "env": {
+          "LOCALAPPDATA": "/la"
+        },
+        "platform": "win32",
+        "homedir": "/h"
+      },
+      "/la/tapin"
+    ],
+    [
+      "win32 fallback",
+      {
+        "env": {},
+        "platform": "win32",
+        "homedir": "/h"
+      },
+      "/h/AppData/Local/tapin"
+    ],
+    [
+      "TAPIN_HOME wins win32",
+      {
+        "env": {
+          "TAPIN_HOME": "/t",
+          "LOCALAPPDATA": "/la"
+        },
+        "platform": "win32",
+        "homedir": "/h"
+      },
+      "/t"
+    ],
+    [
+      "relative TAPIN_HOME",
+      {
+        "env": {
+          "TAPIN_HOME": "rel"
+        },
+        "platform": "linux",
+        "homedir": "/h"
+      },
+      "ABS:rel"
+    ]
+  ]
+}
