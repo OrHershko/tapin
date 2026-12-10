@@ -39,6 +39,21 @@ export const EXIT = Object.freeze({ OK: 0, FAILURE: 1, USAGE: 2, TIMEOUT: 3, NO_
  * @property {number} [timeoutMs]
  * @property {() => number} [now]
  * @property {(ms: number) => Promise<void>} [sleep]
+ * @property {typeof import("node:child_process").spawn} [spawn] supervisor child spawn (tests)
+ * @property {import("../run/tailscale.mjs").ExecFn} [exec] tailscale exec (tests)
+ * @property {import("../run/tokens.mjs").Rng} [rng] secret randomness (tests)
+ * @property {string} [gateMain] gate entry script (tests)
+ * @property {string} [uiMain] ui entry script (tests)
+ * @property {string} [tailscaleBin] tailscale binary (tests)
+ * @property {number} [readyTimeoutMs]
+ * @property {number} [closeTimeoutMs]
+ * @property {number} [shutdownWaitMs]
+ * @property {number} [pairPollMs]
+ * @property {number} [pairWindowMs]
+ * @property {string[]} [signals]
+ * @property {(sig: string, fn: () => void) => void} [onSignal]
+ * @property {(sig: string, fn: () => void) => void} [offSignal]
+ * @property {import("../sites/registry.mjs").Registry} [registry]
  */
 
 /**
