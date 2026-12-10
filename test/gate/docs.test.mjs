@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   BEGIN_MARKER,
@@ -25,9 +26,9 @@ test("the committed route table equals the table generated from ROUTES", () => {
 });
 
 test("the generator reports no change on the committed document", (t) => {
-  const file = new URL("../../docs/gate.md", import.meta.url);
+  const file = fileURLToPath(new URL("../../docs/gate.md", import.meta.url));
   const before = fs.readFileSync(file, "utf8");
-  const changed = writeRouteTable(file.pathname);
+  const changed = writeRouteTable(file);
   t.after(() => fs.writeFileSync(file, before));
   assert.equal(changed, false);
 });
