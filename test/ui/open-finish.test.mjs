@@ -68,7 +68,9 @@ test("/finish: serves a neutral close-the-window page by default", async (t) => 
   assert.equal(response.status, 200);
   assert.match(String(response.headers["content-type"]), /text\/html/);
   assert.match(response.body, /close this window/i);
-  for (const forbidden of ["://", "hermes", "agentry", "javascript:"]) {
+  // No redirect/hard-coded scheme: no URL separator, no href and no Location header.
+  assert.equal(response.headers.location, undefined);
+  for (const forbidden of ["://", "javascript:", "href="]) {
     assert.equal(response.body.toLowerCase().includes(forbidden), false, forbidden);
   }
 });
