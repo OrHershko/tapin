@@ -169,8 +169,9 @@ When enabled, the scope is ONE site: `startSite` if selected, else the first sel
   belongs to that site.
 - `reqlog` is an in-memory ring of at most 300 request-metadata entries (URL without query,
   query-parameter NAMES, header NAMES, body KEYS). It is never written to disk, never
-  contains header or body values, and is cleared at shutdown. This deliberately drops the
-  legacy `dev_log.jsonl`.
+  contains header or body values, records nothing until the agent is open (Done or a
+  restored session, matching legacy `loggedIn`), and is cleared at shutdown. This
+  deliberately drops the legacy `dev_log.jsonl`.
 - `fetch` replays a request from inside the page with `credentials: "include"`, allowlisted
   hosts only, and caps the response body at 20 KB.
 - Startup logs the `securityWarnings` banner when the flag is on.
