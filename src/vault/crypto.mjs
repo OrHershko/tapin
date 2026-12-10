@@ -99,7 +99,7 @@ function splitBlob(magic, buf) {
  * @returns {Buffer}
  */
 function aad(magic, salt, siteTag) {
-  return Buffer.concat([magic, salt, Buffer.from(siteTag, "utf8")]);
+  return Buffer.concat([magic, salt, Buffer.from(String(siteTag || ""), "utf8")]);
 }
 
 /**

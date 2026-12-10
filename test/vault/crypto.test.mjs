@@ -52,6 +52,9 @@ test("siteTag: a vault of one site does not open as another; untagged layout sti
   bad(() => decryptVault(tagged, PASS));
   bad(() => decryptVault(encryptVault(OBJ, PASS), PASS, "alpha"));
   assert.deepEqual(decryptVault(encryptVault(OBJ, PASS), PASS), OBJ);
+  // falsy tags behave like the legacy `String(siteTag || "")` AAD
+  const nullTag = encryptVault(OBJ, PASS, /** @type {never} */ (null));
+  assert.deepEqual(decryptVault(nullTag, PASS, /** @type {never} */ (null)), OBJ);
 });
 
 test("WithKey: same salt, fresh IV per write, and caller owns the returned key", () => {
