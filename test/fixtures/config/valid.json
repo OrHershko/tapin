@@ -8,7 +8,8 @@
     "port": 1111,
     "hosts": ["a.com", "b.co"],
     "pairWindowMin": 10,
-    "maxPairings": 2
+    "maxPairings": 2,
+    "pairFragment": "my-app_1.0~done"
   },
   "gate": {
     "port": 2222

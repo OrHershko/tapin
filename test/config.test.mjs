@@ -96,7 +96,7 @@ test("defaults match PLAN 5.1 exactly", () => {
     locale: "en",
     sitesDir: PKG_SITES,
     doneRedirect: null,
-    ui: { port: 9341, hosts: [], pairWindowMin: 15, maxPairings: 1 },
+    ui: { port: 9341, hosts: [], pairWindowMin: 15, maxPairings: 1, pairFragment: null },
     gate: { port: 9340 },
     remote: { mode: "none", servePort: 8445 },
     unlockMin: 30,
@@ -153,6 +153,8 @@ test("parseFlags parses every flag", () => {
     "--remote",
     "tailscale-serve",
     "--unsafe-credential-access",
+    "--pair-fragment",
+    "my-app_1.0~done",
   ];
   assert.deepEqual(parseFlags(argv), {
     config: "c.json",
@@ -164,7 +166,38 @@ test("parseFlags parses every flag", () => {
     gatePort: 443,
     remote: "tailscale-serve",
     unsafeCredentialAccess: true,
+    pairFragment: "my-app_1.0~done",
   });
+});
+
+test("ui.pairFragment: default, file, env, flag, precedence, validation", () => {
+  assert.equal(L().ui.pairFragment, null);
+  assert.equal(
+    L({ readFile: jsonFile({ ui: { pairFragment: "app.done" } }) }).ui.pairFragment,
+    "app.done",
+  );
+  assert.equal(L({ readFile: jsonFile({ ui: { pairFragment: null } }) }).ui.pairFragment, null);
+  assert.equal(L({ env: { TAPIN_UI_PAIR_FRAGMENT: "env_frag-1" } }).ui.pairFragment, "env_frag-1");
+  assert.equal(L({ argv: ["--pair-fragment", "flag.frag"] }).ui.pairFragment, "flag.frag");
+  assert.equal(
+    L({
+      readFile: jsonFile({ ui: { pairFragment: "file" } }),
+      env: { TAPIN_UI_PAIR_FRAGMENT: "env" },
+      argv: ["--pair-fragment", "flag"],
+    }).ui.pairFragment,
+    "flag",
+  );
+  const frag = L({ argv: ["--pair-fragment", "aZ09._~-".repeat(8)] }).ui.pairFragment;
+  assert.ok(typeof frag === "string");
+  assert.equal(frag.length, 64);
+  throwsConfig(() => L({ readFile: jsonFile({ ui: { pairFragment: "a b" } }) }), "ui.pairFragment");
+  throwsConfig(
+    () => L({ readFile: jsonFile({ ui: { pairFragment: "x".repeat(65) } }) }),
+    "ui.pairFragment",
+  );
+  throwsConfig(() => L({ readFile: jsonFile({ ui: { pairFragment: 5 } }) }), "ui.pairFragment");
+  throwsConfig(() => L({ env: { TAPIN_UI_PAIR_FRAGMENT: "a/b" } }), "ui.pairFragment");
+  throwsConfig(() => L({ argv: ["--pair-fragment", ""] }), "--pair-fragment");
 });
 
 test("parseFlags empty argv and --flag=value form; --site not in Config", () => {
@@ -263,6 +296,7 @@ test("full valid fixture applies every key (file-relative paths vs file dir)", (
     hosts: ["a.com", "b.co"],
     pairWindowMin: 10,
     maxPairings: 2,
+    pairFragment: "my-app_1.0~done",
   });
   assert.deepEqual(c.gate, { port: 2222 });
   assert.deepEqual(c.remote, { mode: "tailscale-serve", servePort: 443 });

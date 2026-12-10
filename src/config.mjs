@@ -17,15 +17,16 @@ import { ConfigError } from "./errors.mjs";
  * Resolved, deep-frozen configuration (PLAN §5.1). home/sitesDir are absolute; doneRedirect is
  * null, an https: URL or a custom app-scheme URL; ui.hosts are bare hostnames; ports are 1..65535.
  */
-/** @typedef {{ home: string, engine: "camoufox" | "chromium", locale: string, sitesDir: string, doneRedirect: string | null, ui: { port: number, hosts: string[], pairWindowMin: number, maxPairings: number }, gate: { port: number }, remote: { mode: "none" | "tailscale-serve", servePort: number }, unlockMin: number, idleMin: number, ttlMin: number, agent: { input: boolean, unsafeCredentialAccess: boolean } }} Config */
+/** @typedef {{ home: string, engine: "camoufox" | "chromium", locale: string, sitesDir: string, doneRedirect: string | null, ui: { port: number, hosts: string[], pairWindowMin: number, maxPairings: number, pairFragment: string | null }, gate: { port: number }, remote: { mode: "none" | "tailscale-serve", servePort: number }, unlockMin: number, idleMin: number, ttlMin: number, agent: { input: boolean, unsafeCredentialAccess: boolean } }} Config */
 /** @typedef {{ argv?: string[], env?: NodeJS.ProcessEnv, platform?: string, homedir?: string, readFile?: (file: string) => string | Buffer, cwd?: string }} LoadConfigOptions */
-/** @typedef {{ config?: string, engine?: "camoufox" | "chromium", site?: string[], locale?: string, home?: string, uiPort?: number, gatePort?: number, remote?: "none" | "tailscale-serve", unsafeCredentialAccess?: boolean }} Flags */
+/** @typedef {{ config?: string, engine?: "camoufox" | "chromium", site?: string[], locale?: string, home?: string, uiPort?: number, gatePort?: number, remote?: "none" | "tailscale-serve", unsafeCredentialAccess?: boolean, pairFragment?: string | null }} Flags */
 /** @typedef {{ path: string[], env: string, type: string, def: unknown, values?: string[] }} SchemaEntry */
 const ENGINES = ["camoufox", "chromium"];
 const REMOTE_MODES = ["none", "tailscale-serve"];
 const LOCALE_RE = /^[a-z]{2}(-[A-Z]{2})?$/;
 const HOSTNAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 const SITE_ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
+const PAIR_FRAGMENT_RE = /^[A-Za-z0-9._~-]{1,64}$/;
 const INT_RE = /^\d+$/;
 const SIGNED_INT_RE = /^-?\d+$/;
 const BOOL_RE = /^(1|true|0|false)$/i;
@@ -42,6 +43,7 @@ const SCHEMA_ROWS = [
   ["ui.hosts", "hosts", [], undefined],
   ["ui.pairWindowMin", "minutes", 15, undefined],
   ["ui.maxPairings", "count", 1, undefined],
+  ["ui.pairFragment", "pairFragment", null, undefined],
   ["gate.port", "port", 9340, undefined],
   ["remote.mode", "enum", "none", REMOTE_MODES],
   ["remote.servePort", "port", 8445, undefined],
@@ -66,13 +68,9 @@ function bad(at, expect, v) {
   throw new ConfigError(`${at}: expected ${expect}, got ${JSON.stringify(v) ?? String(v)}`);
 }
 /** @param {unknown} e @returns {string} */
-function msgOf(e) {
-  return e instanceof Error ? e.message : String(e);
-}
+const msgOf = (e) => (e instanceof Error ? e.message : String(e));
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
-function isPlainObject(v) {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+const isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 /** @param {Record<string, unknown>} target @param {string[]} keys @param {unknown} value */
 function setDeep(target, keys, value) {
   /** @type {Record<string, unknown>} */
@@ -120,6 +118,10 @@ const VALIDATORS = {
       return bad(at, "bare hostnames (no scheme/path/wildcard)", v);
     }
     return [...v];
+  },
+  pairFragment: (v, at) => {
+    if (v === null || (typeof v === "string" && PAIR_FRAGMENT_RE.test(v))) return v;
+    return bad(at, "null or ^[A-Za-z0-9._~-]{1,64}$", v);
   },
   redirect: (v, at) => {
     if (v === null) return null;
@@ -236,6 +238,7 @@ const FLAG_SPECS = {
     path: "agent.unsafeCredentialAccess",
     type: "flag",
   },
+  "--pair-fragment": { key: "pairFragment", path: "ui.pairFragment", type: "pairFragment" },
 };
 /** @type {Record<string, (spec: { values?: string[] }, value: string, name: string) => unknown>} */
 const FLAG_PARSERS = {
@@ -258,6 +261,7 @@ const FLAG_PARSERS = {
     if (!BOOL_RE.test(value)) return bad(name, "boolean 1|true|0|false", value);
     return value === "1" || value.toLowerCase() === "true";
   },
+  pairFragment: (_s, value, name) => VALIDATORS.pairFragment(value, name),
 };
 
 /** @param {string[]} argv @returns {Flags} */
