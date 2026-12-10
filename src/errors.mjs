@@ -2,8 +2,9 @@
  * Typed errors for tapin.
  *
  * Invariants this module protects (PLAN §3): library code throws these errors instead of
- * calling `process.exit` or printing. Serialized errors never expose a stack trace, a cause
- * chain, or secret-looking text.
+ * calling `process.exit` or printing. `TapinError#toJSON` never exposes a stack trace, a cause
+ * chain, or secret-looking text. The logger uses `serializeError` (re-exported below) when it
+ * needs a debug-level stack or a one-level cause.
  */
 
 import { redactText } from "./logger.mjs";
@@ -128,3 +129,5 @@ export class UsageError extends TapinError {
     this.code = "USAGE_ERROR";
   }
 }
+
+export { serializeError } from "./logger.mjs";
