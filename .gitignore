@@ -14,3 +14,9 @@ dev_log.jsonl
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# test fixtures generated with a public test passphrase (never real secrets)
+!test/fixtures/vault/profile.vault
+!test/fixtures/vault/totp.enc
+!test/fixtures/vault/passkey.enc
+!test/fixtures/vault/profile-untagged.vault
