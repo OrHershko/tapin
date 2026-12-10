@@ -75,8 +75,9 @@ function lazyEngine(name) {
  * @returns {void}
  */
 function stopped(reason) {
+  const failed = runtimeFailed || reason === "server error";
   process.stdout.write(`${JSON.stringify({ event: "stopped", reason })}\n`, () => {
-    process.exit(runtimeFailed ? 1 : 0);
+    process.exit(failed ? 1 : 0);
   });
 }
 
@@ -156,6 +157,7 @@ process.stdin.resume();
 
 process.on("SIGTERM", () => stop("sigterm"));
 process.on("SIGINT", () => stop("sigint"));
+process.on("SIGHUP", () => stop("sighup"));
 process.on("uncaughtException", (error) => {
   runtimeFailed = true;
   logger.error("gate runtime failure", { error: serializeError(error) });
