@@ -23,6 +23,38 @@ async function runCli(args, env = {}) {
   return { code, stdout: handle.stdoutText(), stderr: handle.stderrText() };
 }
 
+/**
+ * Kill the supervisor a test started, if it is still running.
+ *
+ * The supervisor owns real child processes. When an assertion fails before the signal is
+ * delivered, `node --test` would never exit because the children keep the pipes open.
+ *
+ * @param {string} home
+ * @returns {Promise<void>}
+ */
+async function killStackIfRunning(home) {
+  const { readFile } = await import("node:fs/promises");
+  /** @type {number} */
+  let pid;
+  try {
+    pid = JSON.parse(await readFile(path.join(home, "run", "stack.json"), "utf8")).pid;
+  } catch {
+    return;
+  }
+  if (!Number.isInteger(pid) || pid === process.pid) return;
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    return;
+  }
+  await new Promise((r) => setTimeout(r, 400));
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // already gone
+  }
+}
+
 test("tapin start without --site -> exit 2 with usage", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "tapin-start-"));
   const res = await runCli(["start", "--home", home]);
@@ -68,13 +100,28 @@ test("tapin start with a LIVE stack in <home>/run -> exit 2 UsageError, nothing 
   assert.equal(res.stdout, "");
 });
 
-test("tapin start with the real (absent) gate main -> exit 1, error names gate, run dir cleaned", async () => {
+test("tapin start when the gate child dies before ready -> exit 1, names gate, run dir cleaned", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "tapin-start-"));
-  const res = await runCli(["start", "--site", "example", "--home", home]);
-  assert.equal(res.code, 1, `stderr=${res.stderr}`);
-  assert.ok(res.stderr.includes("stack stopped"), res.stderr);
-  assert.ok(res.stderr.includes("gate"), res.stderr);
-  assert.ok(!res.stdout.includes("READY"), res.stdout);
+  /** @type {string[]} */
+  const out = [];
+  /** @type {string[]} */
+  const err = [];
+  const code = await startRun(["--site", "example", "--home", home], {
+    env: {},
+    io: { stdout: (text) => out.push(text), stderr: (text) => err.push(text) },
+    logger: createLogger({ sink: () => {} }),
+    gateMain: path.join(home, "no-such-gate.mjs"),
+    readyTimeoutMs: 5000,
+    closeTimeoutMs: 500,
+    shutdownWaitMs: 500,
+    pairPollMs: 20,
+  });
+  const stdout = out.join("");
+  const stderr = err.join("");
+  assert.equal(code, 1, `stderr=${stderr}`);
+  assert.ok(stderr.includes("stack stopped"), stderr);
+  assert.ok(stderr.includes("gate"), stderr);
+  assert.ok(!stdout.includes("READY"), stdout);
   assert.deepEqual(await readdir(path.join(home, "run")), []);
 });
 
@@ -83,9 +130,10 @@ test("tapin start (unit, fake children): READY pair_link_file on stdout, signal 
   const stateDir = await mkdtemp(path.join(os.tmpdir(), "tapin-childstate-"));
   const prev = process.env.FAKE_CHILD_STATE;
   process.env.FAKE_CHILD_STATE = stateDir;
-  t.after(() => {
+  t.after(async () => {
     if (prev === undefined) delete process.env.FAKE_CHILD_STATE;
     else process.env.FAKE_CHILD_STATE = prev;
+    await killStackIfRunning(home);
   });
   /** @type {string[]} */
   const out = [];

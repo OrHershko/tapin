@@ -62,7 +62,8 @@ const CONFIG_KEYS = new Set([
   "ttlMin",
   "agent",
 ]);
-const UI_KEYS = new Set(["port", "hosts", "pairWindowMin", "maxPairings"]);
+const PAIR_FRAGMENT_RE = /^[A-Za-z0-9._~-]{1,64}$/;
+const UI_KEYS = new Set(["port", "hosts", "pairWindowMin", "maxPairings", "pairFragment"]);
 const GATE_KEYS = new Set(["port"]);
 const REMOTE_KEYS = new Set(["mode", "servePort"]);
 const AGENT_KEYS = new Set(["input", "unsafeCredentialAccess"]);
@@ -168,6 +169,12 @@ function checkUi(ui) {
   hostList(ui.hosts, "config.ui.hosts");
   integer(ui.pairWindowMin, "config.ui.pairWindowMin", 1, 1440);
   integer(ui.maxPairings, "config.ui.maxPairings", 1, Number.MAX_SAFE_INTEGER);
+  if (ui.pairFragment !== undefined) {
+    const frag = ui.pairFragment;
+    if (frag !== null && (typeof frag !== "string" || !PAIR_FRAGMENT_RE.test(frag))) {
+      bad("config.ui.pairFragment", "null or 1..64 chars of [A-Za-z0-9._~-]", frag);
+    }
+  }
 }
 
 /**

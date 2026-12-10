@@ -207,6 +207,7 @@ function configPart(value) {
   }
   const maxPairings = integer(ui.maxPairings, "config.ui.maxPairings");
   if (maxPairings < 1) throw new ConfigError("boot: config.ui.maxPairings must be positive");
+  checkPairFragment(ui.pairFragment);
   if (remote.mode !== "none" && remote.mode !== "tailscale-serve") {
     throw new ConfigError("boot: config.remote.mode must be none|tailscale-serve");
   }
@@ -311,4 +312,17 @@ function hasControlCharacter(text) {
     if (code < 0x20 || code === 0x7f) return true;
   }
   return false;
+}
+
+/**
+ * The optional `#fragment` appended to the pairing link (an app hand-off marker).
+ *
+ * @param {unknown} value
+ * @returns {void}
+ */
+function checkPairFragment(value) {
+  if (value === undefined || value === null) return;
+  if (typeof value !== "string" || !/^[A-Za-z0-9._~-]{1,64}$/.test(value)) {
+    throw new ConfigError("boot: config.ui.pairFragment is invalid");
+  }
 }
