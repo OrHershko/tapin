@@ -30,6 +30,14 @@ export const TOTP_GENERIC = "totp: wrong passphrase or corrupt";
 /** On-disk name of the encrypted TOTP secret. */
 export const TOTP_FILE = "totp.enc";
 
+/**
+ * Persisted plaintext of `totp.enc`.
+ *
+ * @typedef {object} TotpPayload
+ * @property {string} secret Base32 TOTP secret.
+ * @property {number} lastCounter Highest accepted time step (replay guard).
+ */
+
 const MAGIC = Buffer.from("RVLT1");
 const TOTP_MAGIC = Buffer.from("RTOT1");
 const SALT_LEN = 16;
@@ -241,7 +249,7 @@ export function decryptVault(buf, passphrase, siteTag = "") {
 /**
  * Rewrite a TOTP blob with an already-derived key and the salt it was derived from.
  *
- * @param {unknown} obj JSON-serializable `{secret, lastCounter}` payload.
+ * @param {TotpPayload} obj TOTP payload.
  * @param {Buffer} key 32-byte key.
  * @param {Buffer} salt 16-byte salt that produced `key`.
  * @returns {Buffer}
@@ -259,7 +267,7 @@ export function rewriteTotpBlob(obj, key, salt) {
 /**
  * Encrypt a TOTP blob with a fresh random salt and a passphrase-derived key.
  *
- * @param {unknown} obj JSON-serializable `{secret, lastCounter}` payload.
+ * @param {TotpPayload} obj TOTP payload.
  * @param {string} passphrase
  * @returns {Buffer}
  * @throws {VaultError} When the passphrase has an invalid shape or encryption fails.
@@ -280,10 +288,9 @@ export function encryptTotpBlob(obj, passphrase) {
 /**
  * Decrypt a TOTP blob and return `{obj, key, salt}`. The caller owns `key` and must zero it.
  *
- * @template T
  * @param {unknown} buf
  * @param {string} passphrase
- * @returns {{obj: T, key: Buffer, salt: Buffer}}
+ * @returns {{obj: TotpPayload, key: Buffer, salt: Buffer}}
  * @throws {VaultError} For every decrypt failure (one message).
  */
 export function decryptTotpBlob(buf, passphrase) {

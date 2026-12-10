@@ -111,7 +111,10 @@ export function unwrapVaultKey(kek, buf) {
     decipher.setAAD(PKAAD);
     decipher.setAuthTag(buf.subarray(IV_LEN, IV_LEN + TAG_LEN));
     const key = Buffer.concat([decipher.update(buf.subarray(IV_LEN + TAG_LEN)), decipher.final()]);
-    if (key.length !== KEY_LEN) throw new Error("bad plaintext");
+    if (key.length !== KEY_LEN) {
+      key.fill(0);
+      throw new Error("bad plaintext");
+    }
     return key;
   } catch {
     throw new AuthError(PASSKEY_GENERIC);
