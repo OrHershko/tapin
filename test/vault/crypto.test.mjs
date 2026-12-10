@@ -110,6 +110,19 @@ test("deriveKey: empty passphrase and bad salt are typed, generic failures", () 
   });
 });
 
+test("fingerprint payload survives the vault round trip", () => {
+  const fingerprint = {
+    navigator: {
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:135.0) Gecko/20100101 Firefox/135.0",
+      hardwareConcurrency: 8,
+    },
+    screen: { width: 1920, height: 1080 },
+  };
+  const blob = encryptVault({ cookies: [], origins: [], fingerprint }, PASS, "alpha");
+  const opened = decryptVault(blob, PASS, "alpha");
+  assert.deepEqual(opened.fingerprint, fingerprint);
+});
+
 test("totp blob: round trip, layout, secret not in clear, caller-owned key", () => {
   const payload = { secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", lastCounter: 12345 };
   const blob = encryptTotpBlob(payload, PASS);
