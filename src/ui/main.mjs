@@ -80,6 +80,7 @@ function errorCode(err) {
 }
 
 let stopping = false;
+let stopReason = "";
 /** @type {import("./index.mjs").UiHandle | null} */
 let handle = null;
 
@@ -90,6 +91,7 @@ let handle = null;
 async function shutdown(reason) {
   if (stopping) return;
   stopping = true;
+  stopReason = reason;
   try {
     if (handle) await handle.close(reason);
   } finally {
@@ -119,6 +121,16 @@ try {
   process.stdin.destroy();
 }
 
+// Watch the supervisor pipe from the moment the boot line is parsed: EOF can arrive while the
+// server is still starting, and that must not leave an orphaned listener behind.
+process.stdin.on("end", () => {
+  void shutdown("supervisor-gone");
+});
+process.stdin.on("close", () => {
+  void shutdown("supervisor-gone");
+});
+process.stdin.resume();
+
 if (boot !== null) {
   try {
     handle = await startUi(boot, {
@@ -136,12 +148,11 @@ if (boot !== null) {
 }
 
 if (handle !== null) {
-  process.stdout.write(`${JSON.stringify({ event: "ready", port: handle.port })}\n`);
-  process.stdin.on("end", () => {
-    void shutdown("supervisor-gone");
-  });
-  process.stdin.on("close", () => {
-    void shutdown("supervisor-gone");
-  });
-  process.stdin.resume();
+  if (stopping) {
+    // EOF/signal arrived during startup: close what just came up, then exit cleanly.
+    await handle.close(stopReason || "supervisor-gone");
+  } else {
+    process.stdout.write(`${JSON.stringify({ event: "ready", port: handle.port })}\n`);
+    process.stdin.resume();
+  }
 }

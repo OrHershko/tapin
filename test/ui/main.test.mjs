@@ -193,3 +193,22 @@ test("main: SIGTERM shuts down cleanly", async (t) => {
 test("main: path is absolute to the UI entry point", () => {
   assert.equal(path.isAbsolute(MAIN), true);
 });
+
+test("main: EOF during startup does not leave an orphaned server", async (t) => {
+  const gate = await startStubGate();
+  const dir = tempVaultDir();
+  const child = spawnMain();
+  const io = capture(child);
+  t.after(() => {
+    child.kill();
+    return gate.close().then(() => fs.rmSync(dir, { recursive: true, force: true }));
+  });
+  child.stdin?.write(`${JSON.stringify(makeBoot({ gatePort: gate.port, vaultDir: dir }))}\n`);
+  child.stdin?.end();
+  const exited = await waitExit(child);
+  assert.equal(exited.code, 0);
+  const events = jsonLines(io.out());
+  if (events.length > 0) {
+    assert.deepEqual(events.at(-1), { event: "stopped", reason: "supervisor-gone" });
+  }
+});
