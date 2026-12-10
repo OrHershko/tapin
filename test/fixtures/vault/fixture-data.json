@@ -1,0 +1,81 @@
+{
+  "passphrase": "correct horse battery staple tapin-test",
+  "profileSiteTag": "profile",
+  "profile": {
+    "cookies": [
+      {
+        "name": "sid",
+        "value": "legacy-cookie-value",
+        "domain": ".example.com",
+        "path": "/",
+        "expires": 4102444800,
+        "httpOnly": true,
+        "secure": true,
+        "sameSite": "Lax"
+      },
+      {
+        "name": "pref",
+        "value": "blue",
+        "domain": "login.example.org",
+        "path": "/",
+        "expires": -1,
+        "httpOnly": false,
+        "secure": true,
+        "sameSite": "Lax"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "https://www.example.com",
+        "localStorage": [
+          {
+            "name": "theme",
+            "value": "dark"
+          }
+        ]
+      },
+      {
+        "origin": "https://www.example.org",
+        "localStorage": [
+          {
+            "name": "beta",
+            "value": "1"
+          }
+        ]
+      }
+    ],
+    "fingerprint": {
+      "navigator": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:135.0) Gecko/20100101 Firefox/135.0",
+        "hardwareConcurrency": 8
+      },
+      "screen": {
+        "width": 1920,
+        "height": 1080
+      }
+    }
+  },
+  "totp": {
+    "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    "lastCounter": 12345
+  },
+  "prfOutput": "ABEiM0RVZneImaq7zN3u/wARIjNEVWZ3iJmqu8zd7v8=",
+  "passkey": {
+    "credentialId": "AbCdEfGhIjKlMnOpQrSt",
+    "rpId": "vault.example.test",
+    "counter": 3,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "prfSalt": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+  },
+  "lockoutNow": 1767225600000,
+  "lockout": {
+    "fails": 0,
+    "until": 1767226500000,
+    "lockouts": 1
+  },
+  "lockoutTwoFails": {
+    "fails": 2,
+    "until": 0,
+    "lockouts": 0
+  }
+}
