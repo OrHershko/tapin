@@ -76,7 +76,7 @@ timer at `legacy/remote_login.mjs:364-366`).
   POST on a GET-only route falls through to `404 {"error":"route"}`
   (`legacy/remote_login.mjs:622`).
 - POST body: parsed by `readJson`; > 20000 chars → `null` → `413 {"error":"body too large"}`
-  (`legacy/remote_login.mjs:269-274,480`); invalid/empty JSON → `{}` (`legacy/remote_login.mjs:273`).
+  (`legacy/remote_login.mjs:269-274,480`); invalid/empty JSON → `{}` (`legacy/remote_login.mjs:272`).
 - Any uncaught error → `500 {"error":"<message, max 120 chars>"}`
   (`legacy/remote_login.mjs:623`).
 - All browser operations are serialised through a promise chain `run()`
