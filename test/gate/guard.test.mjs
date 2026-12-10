@@ -7,6 +7,7 @@ import {
   evaluateRequest,
   isPublicAddress,
 } from "../../src/gate/guard.mjs";
+import { BLOCKED_NAMES, IP_LITERAL_URLS, PRIVATE_IPV4, PRIVATE_IPV6 } from "./url-table.mjs";
 
 const policy = createGuardPolicy({
   hostRegexes: [
@@ -89,43 +90,13 @@ test("userinfo is refused before any host matching", () => {
 });
 
 test("IP literals are refused in every URL spelling", () => {
-  for (const url of [
-    "https://127.0.0.1/",
-    "https://127.1/",
-    "https://127.0.0.1./",
-    "https://2130706433/",
-    "https://0x7f000001/",
-    "https://0x7f.1/",
-    "https://0177.0.0.1/",
-    "https://0177.1/",
-    "https://1.1.1.1/",
-    "https://[::1]/",
-    "https://[::]/",
-    "https://[::ffff:127.0.0.1]/",
-    "https://[::ffff:7f00:1]/",
-    "https://[2001:db8::1]/",
-  ]) {
+  for (const url of IP_LITERAL_URLS) {
     blocked(url, true, "host-ip-literal");
   }
 });
 
 test("loopback, local, internal and tunnel names are refused", () => {
-  for (const host of [
-    "localhost",
-    "LOCALHOST.",
-    "foo.localhost",
-    "foo.local",
-    "foo.internal",
-    "host.tailnet.ts.net",
-    "random.trycloudflare.com",
-    "foo.nip.io",
-    "foo.sslip.io",
-    "foo.xip.io",
-    "foo.localtest.me",
-    "foo.lvh.me",
-    "printer.lan",
-    "router.home.arpa",
-  ]) {
+  for (const host of BLOCKED_NAMES) {
     blocked(`https://${host}/`, true, "host-blocked-suffix");
   }
 });
@@ -136,34 +107,7 @@ test("single-label hosts are refused (search-domain names fail closed)", () => {
 });
 
 test("resolved addresses must all be public when provided", () => {
-  for (const address of [
-    "10.1.2.3",
-    "172.16.0.1",
-    "172.31.255.255",
-    "192.168.0.1",
-    "127.0.0.1",
-    "169.254.169.254",
-    "100.64.0.1",
-    "100.127.255.255",
-    "0.0.0.0",
-    "224.0.0.1",
-    "255.255.255.255",
-    "198.18.0.1",
-    "192.0.2.1",
-    "198.51.100.7",
-    "203.0.113.9",
-    "::1",
-    "::",
-    "fc00::1",
-    "fd12:3456::1",
-    "fe80::1",
-    "::ffff:10.0.0.1",
-    "::ffff:192.168.1.1",
-    "::ffff:169.254.169.254",
-    "::ffff:127.0.0.1",
-    "2001:db8::1",
-    "ff02::1",
-  ]) {
+  for (const address of [...PRIVATE_IPV4, ...PRIVATE_IPV6]) {
     assert.deepEqual(
       evaluateNavigation(policy, {
         url: "https://example.com/",
