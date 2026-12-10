@@ -1,0 +1,111 @@
+# tapin MCP server and CLI client commands
+
+`tapin` exposes the running stack (the gate's agent routes, see `docs/api.md`) to AI agents
+through a minimal, dependency-free [MCP](https://modelcontextprotocol.io) server over stdio,
+plus a small CLI for humans. The server holds **no secrets**: it finds the running stack via
+`<home>/run/stack.json` and reads the agent token file fresh on every request.
+
+## Registering the server
+
+The server is the `tapin mcp` subcommand; it speaks newline-delimited JSON-RPC 2.0 on
+stdin/stdout and never writes anything but protocol messages to stdout (diagnostics go to
+stderr as JSON log lines).
+
+Claude Code:
+
+```sh
+claude mcp add tapin -- tapin mcp
+```
+
+Generic MCP client configuration (any client that supports stdio servers):
+
+```json
+{
+  "mcpServers": {
+    "tapin": {
+      "command": "tapin",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Options: `--home <dir>` selects the tapin home (default: `$TAPIN_HOME`, else the platform
+state dir — `$XDG_STATE_HOME/tapin` or `~/.local/state/tapin`, `%LOCALAPPDATA%\tapin` on
+Windows); `--config <file>` is honoured when `src/config.mjs` provides `loadConfig`.
+
+Protocol support: `initialize` negotiates among `2025-06-18`, `2025-03-26` and `2024-11-05`
+(replying with the newest version both sides support), then `notifications/initialized`,
+`ping`, `tools/list` and `tools/call`. Unknown methods answer JSON-RPC `-32601`, malformed
+JSON `-32700`, invalid params `-32602`; tool failures are normal results with
+`isError: true`, never protocol errors.
+
+## Tools
+
+All inputs are JSON-Schema validated (`additionalProperties: false`); every tool returns
+structured text content.
+
+| tool                   | arguments                                                                  | result                                                          |
+| ---------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `tapin_status`         | —                                                                          | status JSON (whitelisted fields only, no secrets)               |
+| `tapin_snapshot`       | —                                                                          | MCP `image` content block (base64 jpeg, `mimeType: image/jpeg`) |
+| `tapin_text`           | —                                                                          | `{url, text}` of the current page                               |
+| `tapin_navigate`       | `url` (<= 2048 chars)                                                      | `{ok, url}`                                                     |
+| `tapin_click`          | `selector` and/or `text`, `nth?`                                           | `{ok, url}` or `{ok: 0, error}`                                 |
+| `tapin_type`           | `text` (1..6000 chars, legacy insert limit), `selector?`, `nth?`, `clear?` | `{ok}` or `{ok: 0, error}`                                      |
+| `tapin_wait_for_human` | `event: "unlocked" \| "done"`, `timeoutSec?` (default 600)                 | `{event, elapsedMs}` or a `TIMEOUT:` text                       |
+| `tapin_close`          | —                                                                          | `closed` (works while locked)                                   |
+
+`tapin_wait_for_human` polls the `status` route once per second until `state` becomes
+`"unlocked"` (event `unlocked`) or `doneCount` increases past the value seen at call start
+(event `done`), and then returns `{event, elapsedMs}`. On timeout it returns a text starting
+with `TIMEOUT:` and `isError: true`.
+
+## The NEEDS_HUMAN flow
+
+Until the owner presses **Done** on their phone, every agent route except `status` and
+`close` answers `403 {"error":"locked"}` (docs/api.md §1.1, gate 2). When a tool hits that,
+it does **not** fail: it returns `isError: false` with a text starting with:
+
+```
+NEEDS_HUMAN: unlock the vault on your phone and press Done, then call this tool again (state: locked)
+```
+
+So the agent should surface that text to its user, wait for the human to finish the step on
+the phone, and then either retry the tool or call `tapin_wait_for_human` to block until
+`unlocked`/`done`. `tapin_status`, `tapin_close` and `tapin_wait_for_human` keep working while
+locked (the wire exempts `status` and `close`, and waiting polls `status`), which is what makes
+`tapin wait --event unlocked` useful.
+
+## CLI
+
+```sh
+tapin status [--home dir] [--config file]   # print status JSON (secrets absent)
+tapin close  [--home dir] [--config file]   # close the running stack
+tapin wait --event unlocked|done [--timeout s] [--home dir] [--config file]
+tapin mcp    [--home dir] [--config file]   # run the MCP server on stdio
+```
+
+Exit codes: `0` ok, `1` failure, `2` usage, `3` timeout (`wait`), `4` no running stack.
+`status`/`close`/`wait`/`mcp` find the running stack via `<home>/run/stack.json`
+(`{pid, agentPort, agentTokenFile, startedAt}`, mode `0600`, removed at shutdown); a stale
+file (dead pid) counts as "no running stack".
+
+## Security notes
+
+- **Agent token**: never stored in `stack.json` and never held by the MCP server — only the
+  path `agentTokenFile` is stored there, and the client re-reads that file on **every**
+  request. The token rides in the first path segment of each request (legacy wire format
+  `/<token>/<route>`), never in a header, log line or error message; error texts are scrubbed
+  of token occurrences before being returned.
+- **Loopback only**: the agent client refuses base URLs that are not loopback
+  (`127.0.0.0/8`, `::1`, `localhost`) unless `allowRemote: true` is passed explicitly; the
+  gate itself binds `127.0.0.1` only. The MCP server therefore only ever talks to
+  `http://127.0.0.1:<agentPort>`.
+- `stack.json` and the token file are written mode `0600` inside a `0700` `<home>/run`
+  directory, atomically (temp file + rename).
+- `tapin status` prints only the whitelisted, secret-free fields of the status response
+  (`host`, `title`, `fp`, `loggedIn`, `captured`, `taps`, `state`, `doneCount`, `doneAt`,
+  `agent`, `expiresAt`, `vault`, `sites`).
+- All diagnostics are single-line JSON on stderr through the redacting logger
+  (`src/logger.mjs`); stdout of `tapin mcp` carries protocol messages only.
