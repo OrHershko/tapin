@@ -1,0 +1,247 @@
+/**
+ * Camoufox engine adapter (Firefox family).
+ *
+ * Purpose: launch the pinned Camoufox build with a stable per-profile fingerprint and
+ * install the navigation guard before the first request.
+ *
+ * Invariants this module protects (PLAN §4/I4):
+ * - the PAC is installed through `network.proxy.autoconfig_url` as a data URL, so
+ *   Firefox enforces the private-host rule on every request including redirect hops;
+ * - a Playwright route additionally enforces the main-frame allowlist and request rules;
+ * - popups are closed and service workers blocked;
+ * - the fingerprint passed in is the fingerprint actually used (cloned, never mutated),
+ *   so the caller can persist it for session continuity. This is device identity, not
+ *   an evasion feature.
+ *
+ * No browser module is imported here: the `camoufox-js` and `playwright-core` modules
+ * are injected by `createEngine`, which keeps unit tests browser-free.
+ */
+
+import { GuardError } from "../../errors.mjs";
+import { evaluateNavigation, evaluateRequest } from "../guard.mjs";
+import { buildPac, pacDataUrl } from "../pac.mjs";
+import {
+  attachCapture,
+  closeOpened,
+  closePopups,
+  clickTarget,
+  goBack,
+  isTopNavigation,
+  logBlocked,
+  typeInto,
+} from "./types.mjs";
+
+/** @typedef {import("./types.mjs").CamoufoxModule} CamoufoxModule */
+/** @typedef {import("./types.mjs").Engine} Engine */
+/** @typedef {import("./types.mjs").EngineDeps} EngineDeps */
+/** @typedef {import("./types.mjs").Fingerprint} Fingerprint */
+/** @typedef {import("./types.mjs").LaunchOptions} LaunchOptions */
+/** @typedef {import("./types.mjs").RawContext} RawContext */
+/** @typedef {import("./types.mjs").RawPage} RawPage */
+/** @typedef {import("./types.mjs").Session} Session */
+/** @typedef {import("../guard.mjs").GuardPolicy} GuardPolicy */
+/** @typedef {import("../../logger.mjs").Logger} Logger */
+
+/** @param {unknown} value @returns {value is Fingerprint} */
+function isFingerprint(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = /** @type {{ navigator?: unknown, screen?: unknown }} */ (value);
+  if (!candidate.navigator || typeof candidate.navigator !== "object") return false;
+  if (!candidate.screen || typeof candidate.screen !== "object") return false;
+  const navigator = /** @type {{ userAgent?: unknown }} */ (candidate.navigator);
+  return typeof navigator.userAgent === "string" && navigator.userAgent.includes("Firefox");
+}
+
+/**
+ * Return the fingerprint to launch with. A stored fingerprint wins; otherwise ask the
+ * injected generator for one so the first run can be persisted too.
+ *
+ * @param {CamoufoxModule} camoufox
+ * @param {Fingerprint | undefined} stored
+ * @param {string} os
+ * @param {Logger | undefined} logger
+ * @returns {Fingerprint | null}
+ */
+function prepareFingerprint(camoufox, stored, os, logger) {
+  if (stored !== undefined) {
+    if (!isFingerprint(stored)) {
+      throw new TypeError("stored fingerprint is not a Firefox fingerprint");
+    }
+    return structuredClone(stored);
+  }
+  if (typeof camoufox.generateFingerprint !== "function") {
+    logger?.warn("camoufox will generate a random fingerprint; it cannot be persisted");
+    return null;
+  }
+  const generated = camoufox.generateFingerprint(undefined, {
+    screen: undefined,
+    operatingSystems: [os],
+  });
+  if (!isFingerprint(generated)) throw new TypeError("camoufox generated an invalid fingerprint");
+  return generated;
+}
+
+/** @returns {string} */
+function hostOs() {
+  if (process.platform === "win32") return "windows";
+  if (process.platform === "darwin") return "macos";
+  return "linux";
+}
+
+/**
+ * @param {LaunchOptions} options
+ * @param {GuardPolicy} guard
+ * @param {Fingerprint | null} fingerprint
+ * @param {CamoufoxModule} camoufox
+ * @returns {Promise<Record<string, unknown>>}
+ */
+async function buildLaunchOptions(options, guard, fingerprint, camoufox) {
+  return camoufox.launchOptions({
+    headless: options.headless ?? false,
+    os: options.os ?? hostOs(),
+    locale: options.locale ?? "en-US",
+    humanize: false,
+    fingerprint: fingerprint ?? undefined,
+    i_know_what_im_doing: false,
+    firefox_user_prefs: {
+      "network.proxy.type": 2,
+      "network.proxy.autoconfig_url": pacDataUrl(buildPac(guard)),
+      "network.proxy.allow_hijacking_localhost": true,
+      "network.proxy.no_proxies_on": "",
+    },
+  });
+}
+
+/**
+ * @param {EngineDeps["playwright"]} playwright
+ * @param {LaunchOptions} options
+ * @param {Record<string, unknown>} launchOptions
+ * @param {Logger | undefined} logger
+ * @returns {Promise<{ browser: import("./types.mjs").RawBrowser | null, context: RawContext, page: RawPage }>}
+ */
+async function openBrowser(playwright, options, launchOptions, logger) {
+  const contextOptions = {
+    viewport: { width: 430, height: 860 },
+    serviceWorkers: "block",
+    locale: options.locale ?? "en-US",
+    ...(options.storageState ? { storageState: options.storageState } : {}),
+  };
+  if (options.profileDir) {
+    const context = await playwright.firefox.launchPersistentContext(
+      options.profileDir,
+      /** @type {Record<string, unknown>} */ ({ ...launchOptions, ...contextOptions }),
+    );
+    const page = context.pages()[0] ?? (await context.newPage());
+    return { browser: context.browser(), context, page };
+  }
+  const browser = await playwright.firefox.launch(launchOptions);
+  try {
+    const context = await browser.newContext(contextOptions);
+    const page = context.pages()[0] ?? (await context.newPage());
+    return { browser, context, page };
+  } catch (error) {
+    await browser.close().catch((closeError) => {
+      logger?.debug("browser close after launch failure failed", { error: String(closeError) });
+    });
+    throw error;
+  }
+}
+
+/**
+ * @param {RawContext} context
+ * @param {GuardPolicy} policy
+ * @param {Logger | undefined} logger
+ * @returns {Promise<void>}
+ */
+async function installRouteGuard(context, policy, logger) {
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    const isMainFrame = isTopNavigation(request);
+    const decision = isMainFrame
+      ? evaluateNavigation(policy, { url: request.url(), isMainFrame: true })
+      : evaluateRequest(policy, { url: request.url() });
+    if (!decision.allow) {
+      logBlocked(logger, decision.reason, request.url());
+      await route.abort("blockedbyclient");
+      return;
+    }
+    await route.continue();
+  });
+}
+
+/**
+ * @param {RawPage} page
+ * @param {GuardPolicy} policy
+ * @param {string} url
+ * @returns {Promise<void>}
+ */
+async function guardedGoto(page, policy, url) {
+  const decision = evaluateNavigation(policy, { url, isMainFrame: true });
+  if (!decision.allow) throw new GuardError(`navigation blocked: ${decision.reason}`);
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+}
+
+/**
+ * @param {{ page: RawPage, context: RawContext, browser: import("./types.mjs").RawBrowser | null }} opened
+ * @param {GuardPolicy} policy
+ * @param {Fingerprint | null} fingerprint
+ * @param {Logger | undefined} logger
+ * @returns {Session}
+ */
+function makeSession(opened, policy, fingerprint, logger) {
+  const { page, context } = opened;
+  /** @type {Set<(request: import("./types.mjs").RequestInfo) => void>} */
+  const listeners = new Set();
+  attachCapture(page, listeners, logger);
+  return {
+    engine: "camoufox",
+    fingerprint,
+    page,
+    context,
+    goto: (url) => guardedGoto(page, policy, url),
+    back: () => goBack(page, logger),
+    screenshot: async () =>
+      Buffer.from(await page.screenshot({ type: "jpeg", quality: 70, timeout: 8000 })),
+    text: async () => String(await page.evaluate("document.body.innerText.slice(0, 8000)")),
+    click: (target, options = {}) => clickTarget(page, target, options),
+    type: (text, options = {}) => typeInto(page, text, options),
+    press: (key) => page.keyboard.press(key),
+    scroll: (dx, dy) => page.mouse.wheel(dx, dy),
+    currentUrl: () => page.url(),
+    storageState: () => context.storageState(),
+    cookies: () => context.cookies(),
+    onRequest: (callback) => {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+    close: () => closeOpened(opened, logger),
+  };
+}
+
+/**
+ * @param {EngineDeps} deps
+ * @returns {Engine}
+ */
+export function createCamoufoxEngine(deps) {
+  if (!deps.camoufox) throw new TypeError("camoufox engine requires the camoufox-js module");
+  const { camoufox, playwright, logger } = deps;
+  return {
+    name: "camoufox",
+    async launch(options) {
+      const guard = options.guard;
+      if (!guard) throw new TypeError("launch requires a guard policy");
+      const os = options.os ?? hostOs();
+      const fingerprint = prepareFingerprint(camoufox, options.fingerprint, os, logger);
+      const launchOptions = await buildLaunchOptions(options, guard, fingerprint, camoufox);
+      const opened = await openBrowser(playwright, options, launchOptions, logger);
+      try {
+        await installRouteGuard(opened.context, guard, logger);
+        closePopups(opened.context, opened.page, logger);
+        return makeSession(opened, guard, fingerprint, logger);
+      } catch (error) {
+        await closeOpened(opened, logger);
+        throw error;
+      }
+    },
+  };
+}
