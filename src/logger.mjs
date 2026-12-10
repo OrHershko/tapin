@@ -4,9 +4,11 @@
  * Invariants this module protects (PLAN §3, §4/I9):
  * - Library code never writes to the console; all output goes through an injected sink.
  * - Every record is one JSON object on one line.
- * - Values under keys that look secret (token, cookie, authorization, password, passphrase,
- *   secret, key, set-cookie, prf) and secret-looking text in strings are redacted recursively.
- * - The logger never throws for normal log calls and never mutates caller-provided objects.
+ * - Secret-shaped keys, and secret-looking text in strings, are redacted recursively.
+ * - Errors serialize as `{ name, message, code?, stack?, cause? }`; a stack appears only at debug
+ *   level, and `cause` is serialized one level deep. An error's own `toJSON` is never trusted.
+ * - Logging never throws: throwing getters, BigInt, symbols, Map/Set, binary data, deep graphs,
+ *   huge strings and failing `JSON.stringify` all degrade to safe markers instead of exceptions.
  */
 
 /** @typedef {"error" | "warn" | "info" | "debug"} LogLevel */
@@ -31,20 +33,51 @@
  * @property {(bindings: LogFields) => Logger} child Create a logger with extra bound fields.
  */
 
+/**
+ * Safe, loggable shape of an error.
+ *
+ * @typedef {object} SerializedError
+ * @property {string} name
+ * @property {string} message
+ * @property {string} [code]
+ * @property {string} [stack]
+ * @property {SerializedError} [cause]
+ */
+
+/**
+ * @typedef {object} RedactContext
+ * @property {WeakSet<object>} seen
+ * @property {boolean} includeStack
+ * @property {number} depth
+ */
+
 /** @type {Readonly<Record<LogLevel, number>>} */
 const LEVELS = Object.freeze({ error: 0, warn: 1, info: 2, debug: 3 });
 
-/** Key names whose values are always redacted (PLAN §3). */
-const SECRET_KEY = /token|cookie|authorization|password|passphrase|secret|key|set-cookie|prf/i;
+const MAX_DEPTH = 8;
+const MAX_TEXT_LENGTH = 2000;
+const NOT_SCALAR = Symbol("not-scalar");
+const UNREADABLE = Symbol("unreadable");
 
-/** One-use pairing keys in URLs, e.g. `https://host/pair?k=ab12`. */
+// `key` is deliberately not a blanket substring: keyboard/keyName/hotkey are ordinary data (key
+// presses are logged as `keyName`), while API/private/access key spellings stay secret.
+const SECRET_KEY =
+  /token|cookie|authorization|password|passphrase|secret|set-cookie|prf|credential|session|api[-_]?key|private[-_]?key|access[-_]?key|^key$/i;
+
 const PAIR_KEY = /([?&]k=)[0-9a-fA-F]+/g;
-
-/** Long hexadecimal blobs (pairing keys, digests, raw key material). */
 const LONG_HEX = /\b[0-9a-fA-F]{32,}\b/g;
+const JWT_LIKE = /[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/g;
 
-/** Long base64/base64url-looking blobs (secrets, wrapped keys, tokens). */
-const LONG_BASE64 = /[A-Za-z0-9+/_-]{32,}={0,2}/g;
+// `/` and `.` are excluded so ordinary paths and hostnames survive; shorter runs cannot match.
+const BASE64_BLOB = /[A-Za-z0-9+_-]{40,}={0,2}/g;
+
+/** Runs of 64+ chars are always key material; shorter runs must mix letters and digits.
+ * @param {string} run @returns {string} */
+function redactBlob(run) {
+  if (run.length >= 64) return "[redacted]";
+  if (/[0-9]/.test(run) && /[A-Za-z]/.test(run)) return "[redacted]";
+  return run;
+}
 
 /**
  * Replace secret-looking substrings in free text.
@@ -56,46 +89,216 @@ export function redactText(text) {
   return text
     .replace(PAIR_KEY, "$1[redacted]")
     .replace(LONG_HEX, "[redacted]")
-    .replace(LONG_BASE64, "[redacted]");
+    .replace(JWT_LIKE, "[redacted]")
+    .replace(BASE64_BLOB, redactBlob);
+}
+
+/** @param {string} text @returns {string} */
+function sanitizeText(text) {
+  if (text.length <= MAX_TEXT_LENGTH) return redactText(text);
+  const redacted = redactText(text);
+  const hidden = redacted.length - MAX_TEXT_LENGTH;
+  if (hidden <= 0) return redacted;
+  return `${redacted.slice(0, MAX_TEXT_LENGTH)}…[truncated ${hidden}]`;
+}
+
+/** @param {unknown} value @returns {string} */
+function safeString(value) {
+  try {
+    return String(value);
+  } catch {
+    return "[unreadable]";
+  }
+}
+
+/** Read a property (including getters) without letting a throwing accessor escape.
+ * @param {object} target @param {string} key @returns {unknown} */
+function safeGet(target, key) {
+  try {
+    return Reflect.get(target, key);
+  } catch {
+    return UNREADABLE;
+  }
+}
+
+/** @param {object} target @param {string} key @param {string} fallback @returns {string} */
+function readText(target, key, fallback) {
+  const value = safeGet(target, key);
+  return typeof value === "string" && value.length > 0 ? sanitizeText(value) : fallback;
+}
+
+/** Stacks follow `includeStack`; the cause of a cause is dropped so chains stay one level deep.
+ * @param {unknown} err @param {boolean} includeStack @param {0 | 1} depth @returns {SerializedError} */
+function serializeErrorValue(err, includeStack, depth) {
+  if (!(err instanceof Error)) return { name: "Error", message: sanitizeText(safeString(err)) };
+
+  /** @type {SerializedError} */
+  const out = { name: readText(err, "name", "Error"), message: readText(err, "message", "") };
+  const code = safeGet(err, "code");
+  if (typeof code === "string" && code.length > 0) out.code = sanitizeText(code);
+
+  if (includeStack) {
+    const stack = safeGet(err, "stack");
+    if (typeof stack === "string" && stack.length > 0) out.stack = sanitizeText(stack);
+  }
+
+  const cause = depth === 0 ? safeGet(err, "cause") : undefined;
+  if (cause !== undefined && cause !== UNREADABLE) {
+    out.cause =
+      cause instanceof Error
+        ? serializeErrorValue(cause, includeStack, 1)
+        : { name: "Error", message: sanitizeText(safeString(cause)) };
+  }
+  return out;
 }
 
 /**
- * Recursively copy a value, redacting secret keys and secret-looking strings.
+ * Public, reusable error serializer for logs and diagnostics.
  *
- * @param {unknown} value
- * @param {WeakSet<object>} [seen]
- * @returns {unknown}
+ * The result only contains `name`, `message`, an optional `code`, an optional `stack` when
+ * `includeStack` is true, and an optional one-level `cause`. Message and stack text is redacted.
+ * Any `toJSON` method on the error is ignored, so it cannot smuggle secrets into a record.
+ *
+ * @param {unknown} err
+ * @param {{ includeStack?: boolean }} [options]
+ * @returns {SerializedError}
  */
-function redactValue(value, seen = new WeakSet()) {
-  if (typeof value === "string") return redactText(value);
-  if (value === null || typeof value !== "object") return value;
-  if (seen.has(value)) return "[circular]";
-  seen.add(value);
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, seen));
+export function serializeError(err, options = {}) {
+  return serializeErrorValue(err, options.includeStack === true, 0);
+}
 
+/** @param {unknown} value @returns {unknown} */
+function redactScalar(value) {
+  if (value === null || value === undefined) return value;
+  switch (typeof value) {
+    case "number":
+    case "boolean":
+      return value;
+    case "bigint":
+      return `${value}n`;
+    case "symbol":
+      return safeString(value);
+    case "function":
+      return "[function]";
+    default:
+      return NOT_SCALAR;
+  }
+}
+
+/** @param {object} value @returns {string} */
+function binaryMarker(value) {
+  let length = 0;
+  try {
+    const view = /** @type {{ byteLength?: unknown }} */ (value);
+    if (typeof view.byteLength === "number") length = view.byteLength;
+  } catch {
+    length = 0;
+  }
+  return `[binary ${length} bytes]`;
+}
+
+/** @param {Map<unknown, unknown>} value @param {RedactContext} ctx @returns {LogFields | string} */
+function redactMap(value, ctx) {
+  /** @type {LogFields} */
+  const out = {};
+  try {
+    for (const [key, entry] of value) {
+      const name = typeof key === "string" ? key : safeString(key);
+      out[name] = SECRET_KEY.test(name)
+        ? "[redacted]"
+        : redactValue(entry, { ...ctx, depth: ctx.depth + 1 });
+    }
+  } catch {
+    return "[unreadable]";
+  }
+  return out;
+}
+
+/** Sets and arrays both serialize as arrays of redacted entries.
+ * @param {Set<unknown> | unknown[]} value @param {RedactContext} ctx @returns {unknown[] | string} */
+function redactSequence(value, ctx) {
+  try {
+    return Array.from(value, (entry) => redactValue(entry, { ...ctx, depth: ctx.depth + 1 }));
+  } catch {
+    return "[unreadable]";
+  }
+}
+
+/** @param {object} value @param {string} key @param {RedactContext} ctx @returns {unknown} */
+function redactField(value, key, ctx) {
+  if (SECRET_KEY.test(key)) return "[redacted]";
+  const entry = safeGet(value, key);
+  if (entry === UNREADABLE) return "[unreadable]";
+  return redactValue(entry, { ...ctx, depth: ctx.depth + 1 });
+}
+
+/** @param {object} value @param {RedactContext} ctx @returns {LogFields | string} */
+function redactPlainObject(value, ctx) {
+  let keys;
+  try {
+    keys = Object.keys(value);
+  } catch {
+    return "[unreadable]";
+  }
   /** @type {LogFields} */
   const copy = {};
-  for (const [key, entry] of Object.entries(value)) {
-    copy[key] = SECRET_KEY.test(key) ? "[redacted]" : redactValue(entry, seen);
-  }
+  for (const key of keys) copy[key] = redactField(value, key, ctx);
   return copy;
 }
 
-/**
- * @param {LogFields | undefined} fields
- * @returns {LogFields}
- */
-function redactFields(fields) {
-  return /** @type {LogFields} */ (redactValue(fields ?? {}));
+/** @param {object} value @param {RedactContext} ctx @returns {unknown} */
+function redactObject(value, ctx) {
+  if (value instanceof Error) return serializeErrorValue(value, ctx.includeStack, 0);
+  if (value instanceof Map) return redactMap(value, ctx);
+  if (value instanceof Set || Array.isArray(value)) return redactSequence(value, ctx);
+  return redactPlainObject(value, ctx);
 }
 
-/**
- * Default sink: one line per record on stderr, never `console.*`.
- *
- * @param {string} line
- * @returns {void}
- */
+/** @param {unknown} value @param {RedactContext} ctx @returns {unknown} */
+function redactValue(value, ctx) {
+  if (typeof value === "string") return sanitizeText(value);
+
+  const scalar = redactScalar(value);
+  if (scalar !== NOT_SCALAR) return scalar;
+
+  const object = /** @type {object} */ (value);
+  if (ctx.depth > MAX_DEPTH) return "[max-depth]";
+  if (ArrayBuffer.isView(object) || object instanceof ArrayBuffer) return binaryMarker(object);
+  if (object instanceof Date) {
+    try {
+      return object.toISOString();
+    } catch {
+      return "[invalid date]";
+    }
+  }
+  if (ctx.seen.has(object)) return "[circular]";
+  ctx.seen.add(object);
+  return redactObject(object, ctx);
+}
+
+/** @param {LogFields | undefined} fields @param {boolean} includeStack @returns {LogFields} */
+function redactFields(fields, includeStack) {
+  const ctx = { seen: new WeakSet(), includeStack, depth: 0 };
+  return /** @type {LogFields} */ (redactValue(fields ?? {}, ctx));
+}
+
+/** @param {() => number} now @returns {string} */
+function timestamp(now) {
+  try {
+    return new Date(now()).toISOString();
+  } catch {
+    return new Date(0).toISOString();
+  }
+}
+
+/** Last-resort line when even `JSON.stringify` cannot handle the redacted record.
+ * @param {LogLevel} level @returns {string} */
+function fallbackLine(level) {
+  return `{"level":"${level}","msg":"[unserializable log record]"}`;
+}
+
+/** Default sink: one line per record on stderr, never `console.*`.
+ * @param {string} line @returns {void} */
 function writeStderr(line) {
   process.stderr.write(`${line}\n`);
 }
@@ -112,6 +315,7 @@ function writeStderr(line) {
  */
 function makeLogger(level, sink, now, bindings) {
   const threshold = LEVELS[level];
+  const includeStack = level === "debug";
 
   /**
    * @param {LogLevel} entryLevel
@@ -121,14 +325,21 @@ function makeLogger(level, sink, now, bindings) {
    */
   const emit = (entryLevel, msg, fields) => {
     if (LEVELS[entryLevel] > threshold) return;
-    const record = {
-      ...redactFields(bindings),
-      ...redactFields(fields),
-      ts: new Date(now()).toISOString(),
-      level: entryLevel,
-      msg: redactText(String(msg)),
-    };
-    sink(JSON.stringify(record));
+    let line;
+    try {
+      const record = {
+        ...redactFields(bindings, includeStack),
+        ...redactFields(fields, includeStack),
+        ts: timestamp(now),
+        level: entryLevel,
+        msg: sanitizeText(String(msg)),
+      };
+      line = JSON.stringify(record) ?? fallbackLine(entryLevel);
+    } catch {
+      // Redaction normally keeps stringify safe, but a hostile value must never break a log call.
+      line = fallbackLine(entryLevel);
+    }
+    sink(line);
   };
 
   return {

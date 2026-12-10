@@ -9,6 +9,7 @@ import {
   TapinError,
   UsageError,
   VaultError,
+  serializeError,
 } from "../src/errors.mjs";
 
 /**
@@ -65,4 +66,18 @@ test("toJSON never exposes stack, cause or secrets", () => {
   assert.equal(serialized.includes("internal cause"), false);
   assert.equal(serialized.includes(longHex), false);
   assert.equal(serialized.includes("deadbeef"), false);
+});
+
+test("serializeError exposes code and a redacted message", () => {
+  const cause = new Error("inner");
+  const err = new AuthError("bad ?k=deadbeef", { cause });
+
+  assert.deepEqual(serializeError(err), {
+    name: "AuthError",
+    message: "bad ?k=[redacted]",
+    code: "AUTH_ERROR",
+    cause: { name: "Error", message: "inner" },
+  });
+  assert.equal("stack" in serializeError(err), false);
+  assert.equal(typeof serializeError(err, { includeStack: true }).stack, "string");
 });
