@@ -5,9 +5,7 @@
  * loopback/metadata hosts or be backtracking-prone (nested quantifiers like `(a+)+`, `(.*)*`);
  * the loginUrl host must be inside the site's own family. Failures are ConfigErrors.
  */
-
 import { ConfigError } from "../errors.mjs";
-
 /**
  * A validated site (object, arrays and RegExp elements frozen; regexes have no flags).
  * @typedef {object} Site
@@ -61,7 +59,10 @@ export function validateSite(obj, where = "site") {
   const hosts = checkRegexList(o.hosts, "hosts", where);
   const family = checkRegexList(o.family, "family", where);
   const ssoHosts = checkRegexList(o.ssoHosts, "ssoHosts", where);
-  const notes = o.notes === undefined ? null : checkText(o.notes, "notes", 0, NOTES_MAX, where);
+  const notes =
+    o.notes === undefined || o.notes === null
+      ? null
+      : checkText(o.notes, "notes", 0, NOTES_MAX, where);
   if (hosts.length === 0) throw new ConfigError(`${where}: hosts must not be empty`);
   if (family.length === 0) throw new ConfigError(`${where}: family must not be empty`);
   const loginHost = new URL(loginUrl).hostname;
