@@ -109,16 +109,18 @@ honours `--home` / `home` from the config file.
 
 Stale files of a hard-killed previous run are replaced on start. A recorded stack is **live**
 only when its pid looks like a tapin supervisor **and** `GET /<token>/status` answers the
-documented shape within 500 ms; anything else (dead pid, recycled pid, a stranger on the port)
-is a stale record that `tapin close` removes with `nothing to close` and `tapin start`
-overwrites. Stale run files are deleted only when they resolve inside `<home>/run`.
+documented shape within 500 ms. A live pid that fails the check (recycled pid, stranger port,
+wrong token) is removed with `nothing to close`; a dead pid counts as no stack and the next
+start replaces the record. Stale run files are deleted only when they resolve inside
+`<home>/run`.
 
 ## Failure modes and what the supervisor does
 
 | failure                                                | detection                                                                                        | supervisor action                                                                |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | live stack already running                             | `stack.lock` holder + pid identity + authenticated status probe before anything is spawned       | `UsageError` naming the pid, exit 2, nothing started                             |
-| stale stack record/lock                                | dead pid, non-tapin pid, failed status probe or stale `stack.lock`                               | one warning, delete the record inside `run/`, continue                           |
+| dead-pid stack record                                  | `readStackFile` pid check                                                                        | counts as no stack; the next start replaces it                                   |
+| live-but-unverified record / stale lock                | pid is not a tapin supervisor, status probe fails or lock pid is dead                            | one warning, delete the record inside `run/`, continue                           |
 | bad config file / env / flag                           | `loadConfig` in every command                                                                    | `ConfigError` message + path, exit 2                                             |
 | unknown site id                                        | registry `get(id)`                                                                               | `UsageError` listing known ids, exit 2                                           |
 | tailscale not running / MagicDNS off / HTTPS certs off | `tailscale status --json` (`Self`, `BackendState`, `Self.Online`, `Self.DNSName`, `CertDomains`) | `ConfigError` with a precise reason, exit 2, nothing spawned                     |
