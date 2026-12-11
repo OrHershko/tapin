@@ -27,6 +27,7 @@ import {
   writeAgentToken,
 } from "./children.mjs";
 import { buildPairLink, writePairLinkFile } from "./links.mjs";
+import { acquireStackLock, releaseStackLock } from "./lock.mjs";
 import { readStackFile, stackFilePath, writeStackFile } from "./stack-file.mjs";
 import { stopAll } from "./shutdown.mjs";
 import { defaultExec, probeServe, startServe, tailscaleDnsName } from "./tailscale.mjs";
@@ -125,6 +126,7 @@ function createState() {
     startedAt: 0,
     pairLinkFile: null,
     instanceId: "",
+    lockFd: null,
     signalFns: new Map(),
   };
 }
@@ -156,27 +158,35 @@ function resolveCtx(config, siteIds, deps) {
 }
 
 /**
- * Preflight: refuse a live stack, prepare dirs, mint secrets, load the registry.
+ * Preflight: take the startup lock, refuse a live stack, prepare dirs, mint secrets and load
+ * the registry. Any failure after the lock was taken releases it again.
  *
  * @param {Ctx} ctx
  * @returns {Promise<{ secrets: Secrets, registry: Registry }>}
  */
 async function preflight(ctx) {
-  const live = await readStackFile(ctx.config.home, ctx.logger, ctx.probeDeps);
-  if (live !== null) {
-    throw new UsageError(
-      `a live tapin stack already exists (pid ${live.pid}, ${stackFilePath(ctx.config.home)}); stop it first with: tapin close`,
-    );
-  }
   await mkdir(ctx.runDir, { recursive: true, mode: 0o700 });
   await chmod(ctx.runDir, 0o700);
-  await mkdir(ctx.vaultDir, { recursive: true, mode: 0o700 });
-  await chmod(ctx.vaultDir, 0o700);
-  const secrets = mintSecrets(ctx.rng);
-  assertSecrets(secrets);
-  ctx.state.instanceId = ctx.rng(16).toString("hex");
-  const registry = ctx.registry ?? loadSitesDir(ctx.config.sitesDir);
-  return { secrets, registry };
+  ctx.state.lockFd = acquireStackLock(ctx.runDir, ctx.probeDeps);
+  try {
+    const live = await readStackFile(ctx.config.home, ctx.logger, ctx.probeDeps);
+    if (live !== null) {
+      throw new UsageError(
+        `a live tapin stack already exists (pid ${live.pid}, ${stackFilePath(ctx.config.home)}); stop it first with: tapin close`,
+      );
+    }
+    await mkdir(ctx.vaultDir, { recursive: true, mode: 0o700 });
+    await chmod(ctx.vaultDir, 0o700);
+    const secrets = mintSecrets(ctx.rng);
+    assertSecrets(secrets);
+    ctx.state.instanceId = ctx.rng(16).toString("hex");
+    const registry = ctx.registry ?? loadSitesDir(ctx.config.sitesDir);
+    return { secrets, registry };
+  } catch (err) {
+    await releaseStackLock(ctx.runDir, ctx.state.lockFd);
+    ctx.state.lockFd = null;
+    throw err;
+  }
 }
 
 /**

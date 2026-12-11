@@ -60,6 +60,7 @@
  * @property {number} startedAt now() at run start (pair-window clock).
  * @property {string | null} pairLinkFile Pair-link file path while running.
  * @property {string} instanceId Per-run random 16-byte hex id (stack.json identity).
+ * @property {number | null} lockFd Open `<home>/run/stack.lock` fd (null before/after).
  * @property {Map<string, () => void>} signalFns Registered signal handlers.
  */
 
