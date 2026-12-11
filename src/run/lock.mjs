@@ -42,8 +42,8 @@ export function stackLockPath(runDir) {
 function publishLock(file) {
   const tmp = `${file}.${process.pid}.tmp`;
   rmSync(tmp, { force: true });
-  writeFileSync(tmp, `${process.pid}\n`, { mode: 0o600, flag: "wx" });
   try {
+    writeFileSync(tmp, `${process.pid}\n`, { mode: 0o600, flag: "wx" });
     linkSync(tmp, file);
   } finally {
     rmSync(tmp, { force: true });
