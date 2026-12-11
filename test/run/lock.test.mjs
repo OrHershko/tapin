@@ -256,6 +256,37 @@ test("F5: releaseStackLock leaves a lock whose content is not this process", asy
   assert.equal(await exists(lock), true, "another process's lock must never be deleted");
 });
 
+test("a live lock whose identity cannot be verified is never taken over", async (t) => {
+  const home = await tmpDir(t);
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  const lock = path.join(runDir, "stack.lock");
+  const holder = realSpawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+    stdio: "ignore",
+  });
+  t.after(() => {
+    try {
+      holder.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  });
+  assert.ok(holder.pid !== undefined);
+  await writeFile(lock, `${JSON.stringify({ pid: holder.pid })}\n`, { mode: 0o600 });
+
+  assert.throws(
+    () =>
+      acquireStackLock(runDir, {
+        identityState: () => ({ state: "unknown", reason: "the identity probe timed out" }),
+      }),
+    (err) => err instanceof UsageError && /live tapin stack already exists/.test(err.message),
+    "an unverified live lock must not be replaced",
+  );
+  assert.equal(await exists(lock), true, "the unverified lock is left in place");
+  const content = JSON.parse(await readFile(lock, "utf8"));
+  assert.equal(content.pid, holder.pid, "the lock still belongs to the live process");
+});
+
 test("F6: a lock whose pidStart mismatches is stale even when the pid is alive", async (t) => {
   const home = await tmpDir(t);
   const runDir = path.join(home, "run");

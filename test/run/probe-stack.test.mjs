@@ -177,6 +177,30 @@ test("a live but unrelated pid with a stranger port is stale, never probed and c
   assert.ok(!logs.join("").includes(TOKEN), "the token never reaches the log");
 });
 
+test("identity UNKNOWN keeps a live stack's files and never sends the token", async (t) => {
+  const home = await tmpHome();
+  const stranger = await startStranger(t);
+  const pid = await startUnrelatedProcess(t);
+  await writeRecord(home, pid, stranger.port);
+  await writeFile(path.join(home, "run", "agent.token"), `${TOKEN}\n`, { mode: 0o600 });
+  await writeFile(path.join(home, "run", "pair_link.txt"), "https://example.test/?k=x\n");
+
+  const record = await readStackFile(home, undefined, {
+    identityState: () => ({ state: "unknown", reason: "the identity probe timed out" }),
+    fetch: () => {
+      throw new Error("an unverified stack must not be probed");
+    },
+  });
+
+  assert.ok(record !== null, "a live but unverifiable process must keep the record");
+  assert.equal(record.pid, pid);
+  assert.equal(record.verified, false);
+  assert.deepEqual(stranger.requests, [], "the token must not be sent to an unverified process");
+  assert.equal(await exists(stackFilePath(home)), true, "the unverified record is kept");
+  assert.equal(await exists(path.join(home, "run", "agent.token")), true);
+  assert.equal(await exists(path.join(home, "run", "pair_link.txt")), true);
+});
+
 test("a real stack record (status shape + tapin process) is still found", async (t) => {
   const home = await tmpHome();
   /** @type {string[]} */

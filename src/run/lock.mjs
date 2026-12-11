@@ -31,7 +31,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 
 import { UsageError } from "../errors.mjs";
-import { isTapinProcess, processStartTime } from "./stack-probe.mjs";
+import { processIdentity, processStartTime } from "./stack-probe.mjs";
 import { isPidAlive } from "./stack-file.mjs";
 
 /** Lock file name inside `<home>/run`. */
@@ -142,24 +142,42 @@ function parsePlainPidLock(raw) {
 /**
  * @param {string} runDir
  * @param {import("./stack-probe.mjs").ProbeDeps} [deps]
- * @returns {{ live: boolean, pid: number | null }} Whether the lock is held by a tapin process.
+ * @returns {{ live: boolean, pid: number | null, unknown?: boolean }} Whether the lock is
+ *   held by a tapin process. An unreadable identity counts as live (never taken over).
  */
 export function probeStackLock(runDir, deps = {}) {
   const lock = readLockRecord(runDir);
   if (lock === null) return { live: false, pid: null };
   if (!isPidAlive(lock.pid)) return { live: false, pid: lock.pid };
-  const identity = deps.isTapinProcess ?? isTapinProcess;
-  return { live: identity(lock.pid, lock.pidStart), pid: lock.pid };
+  if (deps.identityState !== undefined) {
+    const identity = deps.identityState(lock.pid, lock.pidStart);
+    return {
+      live: identity.state !== "mismatch",
+      pid: lock.pid,
+      ...(identity.state === "unknown" ? { unknown: true } : {}),
+    };
+  }
+  if (deps.isTapinProcess !== undefined) {
+    return { live: deps.isTapinProcess(lock.pid, lock.pidStart), pid: lock.pid };
+  }
+  const identity = processIdentity(lock.pid, lock.pidStart);
+  return {
+    live: identity.state !== "mismatch",
+    pid: lock.pid,
+    ...(identity.state === "unknown" ? { unknown: true } : {}),
+  };
 }
 
 /**
  * @param {number} pid
  * @param {string} runDir
+ * @param {boolean} [unknown] True when the holder exists but its identity could not be read.
  * @returns {UsageError}
  */
-function liveLockError(pid, runDir) {
+function liveLockError(pid, runDir, unknown = false) {
+  const note = unknown ? " (its identity could not be verified; try again)" : "";
   return new UsageError(
-    `a live tapin stack already exists (pid ${pid}, ${stackLockPath(runDir)}); stop it first with: tapin close`,
+    `a live tapin stack already exists (pid ${pid}, ${stackLockPath(runDir)})${note}; stop it first with: tapin close`,
   );
 }
 
@@ -242,11 +260,11 @@ export function acquireStackLock(runDir, deps = {}) {
     const probed = lstatOrNull(file);
     if (probed === null) continue;
     const holder = probeStackLock(runDir, deps);
-    if (holder.live) throw liveLockError(holder.pid ?? 0, runDir);
+    if (holder.live) throw liveLockError(holder.pid ?? 0, runDir, holder.unknown);
     if (!removeProbedLock(file, probed, deps)) continue;
   }
   const holder = probeStackLock(runDir, deps);
-  throw liveLockError(holder.pid ?? 0, runDir);
+  throw liveLockError(holder.pid ?? 0, runDir, holder.unknown);
 }
 
 /**

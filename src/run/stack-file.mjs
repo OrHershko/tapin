@@ -19,7 +19,8 @@ import path from "node:path";
 
 import { TapinError } from "../errors.mjs";
 import { writePrivateFile } from "./file-write.mjs";
-import { probeStack, removeStaleRunFiles } from "./stack-probe.mjs";
+import { probeStack } from "./stack-probe.mjs";
+import { removeStaleRunFiles } from "./stale-cleanup.mjs";
 
 export { probeStack };
 export { isTapinProcess } from "./stack-probe.mjs";
