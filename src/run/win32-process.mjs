@@ -94,9 +94,12 @@ function cimCommand(pid) {
 export function windowsProcessInfo(pid) {
   const now = Date.now();
   const cached = cache.get(pid);
-  if (cached !== undefined && (pid === process.pid || now - cached.at <= INFO_TTL_MS)) {
-    return cached;
-  }
+  const fresh = cached !== undefined && now - cached.at <= INFO_TTL_MS;
+  // A successful lookup of our own start time is valid for the whole process lifetime; a
+  // failed one is retried after the TTL so one cold-PowerShell failure cannot degrade every
+  // later record this process writes.
+  const ownStartKnown = pid === process.pid && cached !== undefined && cached.start !== null;
+  if (fresh || ownStartKnown) return cached;
   /** @type {WindowsProcessInfo} */
   const info = { at: now, cmdline: null, start: null };
   if (pidExists(pid)) {
