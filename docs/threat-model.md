@@ -379,7 +379,7 @@ Mitigations:
   Evidence: code `src/vault/totp.mjs` `matchesCounter`; test `test/vault/totp.test.mjs` "replay guard: a persisted counter rejects the same code on the next attempt".
 - The accepted TOTP counter is persisted before the unlock is forwarded; a failed write refuses
   the attempt.
-  Evidence: code `src/ui/vault-gate.mjs` `verifyAndPersist`; test `test/ui/vault-gate.test.mjs` "unlock: code + passphrase persists the counter before forwarding".
+  Evidence: code `src/ui/vault-gate.mjs` `verifyAndPersist`; test `test/ui/vault-gate.test.mjs` "unlock: code + passphrase forwards only the unwrapped vault key".
 - Three consecutive failures start a persistent lockout: `15 min × 2^lockouts`, capped at 24 h.
   A corrupt or unreadable lockout file fails closed; a success resets the consecutive count but
   keeps the lockout level.
