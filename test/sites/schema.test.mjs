@@ -279,6 +279,39 @@ test("private IP range patterns (not just exact addresses) are rejected", () => 
   }
 });
 
+test("control characters in label/notes are rejected with the site file path", () => {
+  const where = "/tmp/sites/bad-control.json";
+  const bad = [
+    ["label", "A\nB"],
+    ["label", "A\u0007B"],
+    ["label", "A\u007fB"],
+    ["label", "A\u0085B"],
+    ["notes", "line\nbreak"],
+    ["notes", "bell\u0007"],
+  ];
+  for (const [field, value] of bad) {
+    assert.throws(
+      () => validateSite(set(field, value)(base()), where),
+      (e) =>
+        e instanceof ConfigError &&
+        e.message.includes(where) &&
+        e.message.includes(field) &&
+        e.message.includes("control character"),
+      `${field} ${JSON.stringify(value)}`,
+    );
+  }
+});
+
+test("normal Unicode labels and notes (imported from locales) are still accepted", () => {
+  const labels = ["GitHub", "Café ☕", "日本語", "A B", "emoji 🚀", "a-b_c.d"];
+  for (const label of labels) {
+    const site = validateSite(set("label", label)(base()));
+    assert.equal(site.label, label);
+  }
+  const notes = "A note with accents, CJK 日本語 and an emoji 🚀.";
+  assert.equal(validateSite(set("notes", notes)(base())).notes, notes);
+});
+
 test("a regex matching localhost via a wildcard is rejected too", () => {
   assert.throws(
     () => validateSite(set("hosts", ["^.*localhost$"])(base())),

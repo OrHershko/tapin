@@ -26,6 +26,18 @@ const LABEL_MAX = 64;
 const NOTES_MAX = 500;
 const URL_MAX = 2048;
 const REGEX_MAX = 200;
+
+/**
+ * @param {string} text
+ * @returns {boolean} True for C0 controls, DEL or C1 controls (unrenderable in the UI).
+ */
+function hasControlChar(text) {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)) return true;
+  }
+  return false;
+}
 /** Keys a site file may contain; anything else is rejected. */
 const ALLOWED_KEYS = new Set("id label loginUrl hosts family ssoHosts notes allowPort".split(" "));
 const REQUIRED_KEYS = ["id", "label", "loginUrl", "hosts", "family", "ssoHosts"];
@@ -181,6 +193,9 @@ function checkId(value, where) {
 function checkText(v, field, min, max, where) {
   if (typeof v !== "string" || v.length < min || v.length > max) {
     throw new ConfigError(`${where}: ${field} must be a string of ${min}..${max} chars`);
+  }
+  if (hasControlChar(v)) {
+    throw new ConfigError(`${where}: ${field} must not contain control characters`);
   }
   return v;
 }
