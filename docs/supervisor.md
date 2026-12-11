@@ -144,7 +144,8 @@ the real `src/ui/main.mjs` against a stub gate
   children (`test/fixtures/children/{gate,ui}-fake.mjs`): happy path (mode none and
   tailscale-serve), gate/ui death, ready timeout, invalid boot, stderr-tail redaction,
   probe failure, dns failure, double signal coalescing, pair-window expiry, pairing keeps the
-  stack alive, stale files replaced, live-stack refusal, READY exactly once, secrets never in
+  stack alive, one real-`src/ui/main.mjs` stack (stub gate) whose pairing keeps a 1.5 s window
+  alive, stale files replaced, live-stack refusal, READY exactly once, secrets never in
   argv/env/logs, boot = one stdin line, run dir empty after every exit path.
 - `test/cli/start.test.mjs`, `sites-config.test.mjs`, `config-wiring.test.mjs` — CLI wiring:
   `start`/`sites`/`config` plus every pre-existing command now load the real `loadConfig`
