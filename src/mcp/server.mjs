@@ -24,6 +24,7 @@ import { createAgentClient } from "./client.mjs";
 import {
   createDispatcher,
   INVALID_PARAMS,
+  INVALID_REQUEST,
   negotiateProtocolVersion,
   RpcError,
   validateArgs,
@@ -106,6 +107,9 @@ export function createStackContext({
     },
   };
 }
+
+/** Maximum accepted MCP stdin line length (R2-11); longer lines answer -32600 unparsed. */
+export const MAX_MCP_LINE_BYTES = 8 * 1024 * 1024;
 
 /**
  * @param {unknown} params
@@ -220,6 +224,20 @@ export function startMcpServer({
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     let queue = Promise.resolve();
     rl.on("line", (line) => {
+      if (Buffer.byteLength(line, "utf8") > MAX_MCP_LINE_BYTES) {
+        const error = {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: INVALID_REQUEST,
+            message: `Invalid request: line exceeds the ${MAX_MCP_LINE_BYTES}-byte cap`,
+          },
+        };
+        queue = queue.then(() => {
+          output.write(`${JSON.stringify(error)}\n`);
+        });
+        return;
+      }
       const text = line.trim();
       if (!text) return;
       queue = queue

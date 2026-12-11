@@ -13,6 +13,7 @@
  * Scenario flags (appended by the test spawn wrapper; they never carry secrets):
  *   --reject-boot          exit 2 when the boot message arrives (invalid boot)
  *   --silent               never emit ready (readiness timeout scenario)
+ *   --stdout-flood=BYTES   write BYTES "x" without a newline, then never emit ready
  *   --noisy-stderr=HEX     print HEX on stderr, then never emit ready
  *   --die-after=MS         exit 1 MS after ready (child crash scenario)
  *
@@ -117,6 +118,11 @@ function handler(req, res) {
 
 function start() {
   if (has("reject-boot")) fail("reject-boot scenario");
+  const flood = flag("stdout-flood");
+  if (flood !== null) {
+    process.stdout.write("x".repeat(Number(flood)));
+    return;
+  }
   const noisy = flag("noisy-stderr");
   if (noisy !== null) process.stderr.write(`${noisy}\n`);
   if (has("silent") || noisy !== null) return; // never ready
