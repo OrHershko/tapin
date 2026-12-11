@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { UsageError } from "../../src/errors.mjs";
-import { writeStackFile } from "../../src/run/stack-file.mjs";
+import { readStackFile, writeStackFile } from "../../src/run/stack-file.mjs";
 import {
   FAKE_TS as FAKE_TS_PATH,
   SECRETS,
@@ -63,6 +63,10 @@ test("happy path (mode none): READY once, files 0600, SIGTERM cleans everything,
     !JSON.stringify(stack).includes(SECRETS.agentToken),
     "stack.json must not hold the token",
   );
+  const live = await readStackFile(h.home, undefined, { isTapinProcess: () => true });
+  assert.ok(live !== null, "the running stack answers the documented status probe");
+  assert.equal(live.pid, process.pid);
+  assert.equal(live.instanceId, stack.instanceId);
   h.sup.signal("SIGTERM");
   const res = await h.result;
   assert.equal(res.code, 0);

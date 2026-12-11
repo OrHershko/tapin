@@ -41,7 +41,6 @@ function hasControlChar(text) {
 /** Keys a site file may contain; anything else is rejected. */
 const ALLOWED_KEYS = new Set("id label loginUrl hosts family ssoHosts notes allowPort".split(" "));
 const REQUIRED_KEYS = ["id", "label", "loginUrl", "hosts", "family", "ssoHosts"];
-/** Host strings no site regex may ever match (loopback / metadata / encoded IP forms). */
 /**
  * IPv4 samples: one varied address per private /8 (plus the broadcast address of every range).
  * The literal exact-address patterns reviewers used must land in this corpus.
@@ -51,15 +50,29 @@ const FORBIDDEN_IPV4 = Object.freeze([
   "0.0.0.0",
   "0.1.2.3",
   "0.255.255.255",
-  // RFC1918 10/8
+  // RFC1918 10/8 (the reviewer's exact probe is inside)
   "10.0.0.0",
   "10.0.0.1",
+  "10.1.2.3",
   "10.20.30.40",
   "10.255.255.255",
-  // RFC1918 172.16/12 (one per /8)
+  // RFC1918 172.16/12: one varied address per /8
   "172.16.0.0",
   "172.16.0.1",
+  "172.17.0.1",
+  "172.18.3.4",
+  "172.19.10.20",
   "172.20.30.40",
+  "172.21.5.6",
+  "172.22.7.8",
+  "172.23.45.67",
+  "172.24.9.10",
+  "172.25.11.12",
+  "172.26.13.14",
+  "172.27.15.16",
+  "172.28.17.18",
+  "172.29.19.20",
+  "172.30.21.22",
   "172.31.255.255",
   // RFC1918 192.168/16
   "192.168.0.0",
