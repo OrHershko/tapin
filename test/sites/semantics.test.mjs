@@ -22,8 +22,8 @@ test("the real sites/ dir loads: example + github, both passing the validator", 
   assert.equal(gh.ssoHosts.length, 0);
 });
 
-// Ported from legacy/remote_vault.test.mjs "siteOfCookie / siteOfOrigin" (github family).
-test("siteOfCookieDomain matches the legacy siteOfCookie semantics on the github site", () => {
+// Site attribution semantics (github family).
+test("siteOfCookieDomain matches the documented siteOfCookie semantics on the github site", () => {
   assert.equal(reg.siteOfCookieDomain(".github.com"), "github");
   assert.equal(reg.siteOfCookieDomain("api.github.com"), "github");
   assert.equal(reg.siteOfCookieDomain("raw.githubusercontent.com"), "github");
@@ -51,7 +51,7 @@ test("siteOfCookieDomain matches the legacy siteOfCookie semantics on the github
   for (const d of noMatch) assert.equal(reg.siteOfCookieDomain(d), null, String(d));
 });
 
-test("siteOfOrigin matches the legacy siteOfOrigin semantics (https only)", () => {
+test("siteOfOrigin matches the documented siteOfOrigin semantics (https only)", () => {
   assert.equal(reg.siteOfOrigin("https://github.com"), "github");
   assert.equal(reg.siteOfOrigin("https://api.github.com/path?q=1"), "github");
   assert.equal(reg.siteOfOrigin("HTTPS://GITHUB.COM"), "github");
@@ -70,8 +70,8 @@ test("siteOfOrigin matches the legacy siteOfOrigin semantics (https only)", () =
   }
 });
 
-// Ported from legacy "familyHostOk": strip one leading dot, lowercase, strip one trailing
-// dot (FQDN form), any family regex matches.
+// Family host rule: strip one leading dot, lowercase, strip one trailing dot (FQDN form),
+// any family regex matches.
 test("familyHostOk semantics: leading/trailing dot stripped, case-insensitive, no look-alikes", () => {
   const fam = reg.familyRegexes(["github"]).github;
   const hostOk = (/** @type {unknown} */ d) =>
@@ -94,8 +94,8 @@ test("familyHostOk semantics: leading/trailing dot stripped, case-insensitive, n
   assert.equal(hostOk(undefined), false);
 });
 
-// Legacy okHost: ACTIVE_HOSTS.some((h) => h.test(url.hostname)) over the selected sites.
-test("hostRegexes reproduce the legacy ACTIVE_HOSTS allow-list check", () => {
+// Main-frame host check: some selected-site host regex matches the hostname.
+test("hostRegexes reproduce the main-frame allow-list check", () => {
   const hosts = reg.hostRegexes(["github"]);
   const okHost = (/** @type {string} */ hostname) => hosts.some((h) => h.test(hostname));
   assert.equal(okHost("github.com"), true);
@@ -105,9 +105,9 @@ test("hostRegexes reproduce the legacy ACTIVE_HOSTS allow-list check", () => {
   assert.equal(okHost("example.com"), false);
 });
 
-// Legacy navAllowed for SSO: hostname === s || hostname.endsWith("." + s) — expressed in a
-// site file as one anchored regex covering the IdP host and its subdomains.
-test("ssoHosts regexes reproduce the legacy exact-or-subdomain SSO host check", () => {
+// SSO navigation rule: hostname === s || hostname.endsWith("." + s) — expressed in a site
+// file as one anchored regex covering the IdP host and its subdomains.
+test("ssoHosts regexes reproduce the exact-or-subdomain SSO host check", () => {
   const r = createRegistry([
     {
       id: "alpha",
@@ -128,7 +128,7 @@ test("ssoHosts regexes reproduce the legacy exact-or-subdomain SSO host check", 
   assert.equal(reg.ssoHosts(["example"]).length, 0); // sites with SSO none stay empty
 });
 
-// Legacy parseSites: undefined = all keys; unique known keys only. New API: UsageError.
+// parseSiteIds: undefined = all keys; unique known keys only; unknown/duplicate -> UsageError.
 test("parseSiteIds is the registry-validated parseSites (unknown/duplicate -> UsageError)", () => {
   assert.deepEqual(reg.parseSiteIds(undefined), ["example", "github"]);
   assert.deepEqual(reg.parseSiteIds("github"), ["github"]);

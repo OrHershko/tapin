@@ -104,8 +104,8 @@ test("lock matrix (docs/api.md §2.32): L and U -> LockedError, O -> works; stat
   assert.deepEqual(probe, { active: null, inputs: [] });
 });
 
-test("legacy-mode locked message also maps to LockedError", async (t) => {
-  const agent = createFakeAgent({ legacyLockedMessage: true });
+test("earlier-version locked message also maps to LockedError", async (t) => {
+  const agent = createFakeAgent({ oldLockedMessage: true });
   await agent.listen();
   t.after(() => agent.close());
   await assert.rejects(
@@ -114,7 +114,7 @@ test("legacy-mode locked message also maps to LockedError", async (t) => {
   );
 });
 
-test("typed methods send the legacy wire format (token in path, JSON bodies)", async (t) => {
+test("typed methods send the documented wire format (token in path, JSON bodies)", async (t) => {
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());

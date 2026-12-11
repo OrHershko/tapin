@@ -20,7 +20,7 @@ function ipv4ToInt(ip) {
 
 /**
  * Minimal standard-compliant PAC environment. `isInNet` deliberately throws for IPv6:
- * the PAC must classify IPv6 answers by hand (legacy note, PLAN §4/I4).
+ * the PAC must classify IPv6 answers by hand (PLAN §4/I4).
  *
  * @param {Record<string, string | null>} dns
  * @param {{ inNetCalls?: string[] }} [track]

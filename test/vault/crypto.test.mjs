@@ -52,7 +52,7 @@ test("siteTag: a vault of one site does not open as another; untagged layout sti
   bad(() => decryptVault(tagged, PASS));
   bad(() => decryptVault(encryptVault(OBJ, PASS), PASS, "alpha"));
   assert.deepEqual(decryptVault(encryptVault(OBJ, PASS), PASS), OBJ);
-  // falsy tags behave like the legacy `String(siteTag || "")` AAD
+  // falsy tags behave like the `String(siteTag || "")` AAD
   const nullTag = encryptVault(OBJ, PASS, /** @type {never} */ (null));
   assert.deepEqual(decryptVault(nullTag, PASS, /** @type {never} */ (null)), OBJ);
 });

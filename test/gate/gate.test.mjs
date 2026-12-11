@@ -26,7 +26,7 @@ function pageOptions(page) {
   return { page };
 }
 
-test("auth: unknown token is the legacy text 404; roles and routes are separate", async (t) => {
+test("auth: unknown token is the documented text 404; roles and routes are separate", async (t) => {
   const { gate } = await startTestGate(t);
   const unknown = await request(gate.port, `/${"f".repeat(48)}/status`);
   assert.equal(unknown.status, 404);
@@ -321,7 +321,7 @@ test("click/insert are capability-gated exactly like unknown routes", async (t) 
   }
 });
 
-test("body limit and invalid JSON match the legacy server", async (t) => {
+test("body limit and invalid JSON match the documented wire format", async (t) => {
   const { gate } = await startTestGate(t);
   const tooLarge = await call(gate.port, TOKENS.phoneToken, "pair", {
     body: { pad: "x".repeat(20_001) },

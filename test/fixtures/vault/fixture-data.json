@@ -5,7 +5,7 @@
     "cookies": [
       {
         "name": "sid",
-        "value": "legacy-cookie-value",
+        "value": "format-v1-cookie-value",
         "domain": ".example.com",
         "path": "/",
         "expires": 4102444800,

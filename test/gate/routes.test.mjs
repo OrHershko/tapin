@@ -156,7 +156,7 @@ test("EVERY route x state x role has the exact documented gate outcome", () => {
   }
 });
 
-test("wrong methods match the legacy server: GET-only + POST is 404, other mismatches 405", () => {
+test("wrong methods match the wire format: GET-only + POST is 404, other mismatches 405", () => {
   /** @type {Array<[string, number, { error: string } | null]>} */
   const cases = [
     ["GET", 200, null],
@@ -199,7 +199,7 @@ test("wrong methods match the legacy server: GET-only + POST is 404, other misma
   assert.deepEqual(statusPost, { ok: false, status: 404, body: { error: "route" } });
 });
 
-test("legacy gate order: locked/agent-open gates run before the method fallback", () => {
+test("gate order: locked/agent-open gates run before the method fallback", () => {
   /** @type {Array<[string, string, "phone" | "agent", "locked" | "unlocked", boolean]>} */
   const cases = [
     ["frame", "POST", "phone", "locked", false],
