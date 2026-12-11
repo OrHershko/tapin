@@ -6,7 +6,7 @@
  * loopback/LAN/link-local/CGNAT/ULA/tunnel host; resolved answers must be public. The main
  * frame is limited to the selected sites and their SSO hosts; iframe documents only to the
  * public-host rule (not to the selected sites — SSO widgets live elsewhere). Subresources
- * keep the weaker legacy rule (plain HTTP to public hosts, `data:`/`blob:`). Everything here
+ * keep the weaker subresource rule (plain HTTP to public hosts, `data:`/`blob:`). Everything here
  * is pure: no DNS, no browser, no I/O. Callers may pass the addresses they resolved
  * themselves through `resolvedAddresses`.
  */
@@ -263,8 +263,8 @@ export function evaluateFrameDocument(policy, input) {
 }
 
 /**
- * Evaluate a subresource request. Subresources may use plain HTTP, like the legacy
- * guard, but never userinfo, private hosts, IP literals or private DNS answers.
+ * Evaluate a subresource request. Subresources may use plain HTTP, but never userinfo,
+ * private hosts, IP literals or private DNS answers.
  * `data:` and `blob:` carry no network destination and are allowed.
  *
  * @param {GuardPolicy} policy

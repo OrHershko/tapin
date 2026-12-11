@@ -117,7 +117,8 @@ Register the MCP server so your agent can use it (see [docs/mcp.md](docs/mcp.md)
 - The browser guard allows only public HTTPS hosts — no loopback, LAN, IP literals or tunnel
   hosts — and the main frame only to the selected sites' hosts plus their SSO hosts. See
   [docs/engines.md](docs/engines.md#navigation-guard).
-- No telemetry, no accounts, no network calls except to the sites you open. Logs never contain
+- No telemetry, no accounts. The only network calls are to the sites you open, plus the
+  one-time Camoufox browser download on first launch when it is missing. Logs never contain
   tokens, cookies, passphrases or the pairing key. See
   [docs/threat-model.md](docs/threat-model.md#11-capture-and-log-hygiene).
 
@@ -149,8 +150,9 @@ chromium`; it never crashes with a bare module-not-found stack trace.
 ## Status
 
 `tapin` is at v0.1 (`0.1.0-dev`): single user, self-hosted, not yet published to any registry.
-The HTTP API is wire-compatible with the legacy routes that are kept; see
-[docs/api.md](docs/api.md) and [docs/gate.md](docs/gate.md).
+The kept HTTP routes and their JSON shapes follow the wire contract in
+[docs/api.md](docs/api.md), so clients written against earlier tapin versions keep working; see
+also [docs/gate.md](docs/gate.md).
 
 ## License
 

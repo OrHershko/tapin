@@ -58,7 +58,7 @@ test("lockout progression, persistence and exponential back-off", () => {
   }
 });
 
-test("lockout file keeps the legacy compact format and has no .bak", () => {
+test("lockout file keeps the compact format and has no .bak", () => {
   const dir = tmp();
   try {
     recordFailure(dir, 42);

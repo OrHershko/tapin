@@ -2,7 +2,7 @@
  * MCP tool registry for tapin (PLAN §5.6) plus the stack -> agent-client wiring.
  *
  * Invariants (PLAN §5.6, §3, brief W2e): exactly the tools of PLAN §5.6 with JSON Schema inputs
- * (`additionalProperties: false`); text <= 6000 (legacy insert limit), url <= 2048. Locked
+ * (`additionalProperties: false`); text <= 6000 (documented insert limit), url <= 2048. Locked
  * action tools answer `isError: false` with a `NEEDS_HUMAN:` text naming the human step;
  * status/close/wait are exempt on the wire (docs/api.md §1.1 gates 2/4). The server holds no
  * secrets: the client comes from `<home>/run/stack.json` and the token file is re-read per
@@ -13,7 +13,7 @@
 
 import { LockedError, TapinError } from "../errors.mjs";
 
-/** Legacy insert limit (docs/api.md §2.29) applied to tapin_type text. */
+/** Documented insert limit (docs/api.md §2.29) applied to tapin_type text. */
 export const MAX_TEXT_LENGTH = 6000;
 /** URL length limit for tapin_navigate. */
 export const MAX_URL_LENGTH = 2048;

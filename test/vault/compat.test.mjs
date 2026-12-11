@@ -45,7 +45,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "tapin-vault-compat-"));
 /** @param {string} dir */
 const rm = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
-test("legacy profile.vault decrypts with the new code (tagged and old untagged layout)", () => {
+test("format-v1 profile.vault decrypts with the new code (tagged and old untagged layout)", () => {
   const blob = read("profile.vault");
   assert.equal(blob.subarray(0, 5).toString(), "RVLT1");
   const opened = decryptVaultWithKey(blob, DATA.passphrase, DATA.profileSiteTag);
@@ -65,7 +65,7 @@ test("legacy profile.vault decrypts with the new code (tagged and old untagged l
   });
 });
 
-test("legacy totp.enc decrypts; its key is NOT the vault key (I5 salt trap)", () => {
+test("format-v1 totp.enc decrypts; its key is NOT the vault key (I5 salt trap)", () => {
   const profileBlob = read("profile.vault");
   const vaultOpen = decryptVaultWithKey(profileBlob, DATA.passphrase, DATA.profileSiteTag);
   const totpOpen = decryptTotpBlob(read("totp.enc"), DATA.passphrase);
@@ -80,7 +80,7 @@ test("legacy totp.enc decrypts; its key is NOT the vault key (I5 salt trap)", ()
   totpOpen.key.fill(0);
 });
 
-test("legacy passkey.enc wrap opens the vault key that decrypts profile.vault", () => {
+test("format-v1 passkey.enc wrap opens the vault key that decrypts profile.vault", () => {
   const state = parsePasskeyState(read("passkey.enc").toString("utf8"));
   assert.ok(state);
   assert.equal(state.credentialId, DATA.passkey.credentialId);
@@ -114,7 +114,7 @@ test("legacy passkey.enc wrap opens the vault key that decrypts profile.vault", 
   vaultKey.fill(0);
 });
 
-test("legacy lockout.json is read by the new store and continues the back-off", () => {
+test("format-v1 lockout.json is read by the new store and continues the back-off", () => {
   const lockedDir = tmp();
   const twoFailsDir = tmp();
   try {

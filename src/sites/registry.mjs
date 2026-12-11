@@ -7,7 +7,7 @@
  * - `loadSitesDir` is atomic: it reads and validates every `*.json` file (non-recursive, sorted)
  *   before any registry exists; a duplicate id, invalid JSON or invalid site aborts the whole
  *   load with a ConfigError naming the file and the reason.
- * - Legacy attribution semantics are reproduced exactly (legacy/remote_vault.mjs): a cookie
+ * - Attribution semantics are fixed by `siteOfCookieDomain` / `siteOfOrigin`: a cookie
  *   domain matches a family after stripping ONE leading dot, lowercasing and stripping ONE
  *   trailing dot (the FQDN spelling), the first matching site wins, and an origin counts only
  *   when its protocol is https.
@@ -35,9 +35,9 @@ import { validateSite } from "./schema.mjs";
  * @property {(id: string) => Site} get Full frozen Site; unknown id -> UsageError listing known ids.
  * @property {(id: string) => string} loginUrl Login URL of a site.
  * @property {(ids?: string[]) => readonly RegExp[]} hostRegexes Flat frozen list of the sites' host
- *   regexes (all sites when `ids` is undefined); the legacy `ACTIVE_HOSTS` shape.
+ *   regexes (all sites when `ids` is undefined); the main-frame allow-list shape.
  * @property {(ids?: string[]) => Readonly<Record<string, readonly RegExp[]>>} familyRegexes Per-id
- *   family regexes: the `Record<id, RegExp[]>` shape the vault expects (legacy `SITE_FAMILY`).
+ *   family regexes: the `Record<id, RegExp[]>` shape the vault expects (the session-family list).
  * @property {(ids?: string[]) => readonly RegExp[]} ssoHosts Flat frozen list of SSO host regexes.
  * @property {(domain: unknown) => string | null} siteOfCookieDomain Site id a cookie domain
  *   belongs to (one leading dot and one trailing dot ignored, lowercased), or null.

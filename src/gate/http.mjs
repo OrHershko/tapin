@@ -84,7 +84,8 @@ export function readJson(request, limit = 20000) {
         }
         resolve(/** @type {Record<string, unknown>} */ (parsed));
       } catch {
-        resolve({}); // legacy: invalid JSON is an empty body, not an error
+        // The wire format treats invalid JSON as an empty body, not an error.
+        resolve({});
       }
     });
     request.on("error", () => {

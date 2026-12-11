@@ -14,7 +14,7 @@
 
 import { send, textOut } from "./security-headers.mjs";
 
-/** Maximum accepted request body (legacy value). */
+/** Maximum accepted request body (4096 bytes). */
 export const MAX_BODY_BYTES = 4096;
 
 /**

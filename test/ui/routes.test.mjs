@@ -6,7 +6,7 @@ import { startUi } from "../../src/ui/index.mjs";
 import { get, pair, post, request, startTestUi, startStubGate, tempVaultDir } from "./helpers.mjs";
 import fs from "node:fs";
 
-/** Routes the legacy UI proxied or handled that must NOT exist on the UI server. */
+/** Routes removed from the phone surface and absent from the UI server. */
 const REMOVED_ROUTES = [
   "snap",
   "text",

@@ -88,9 +88,10 @@ tapin status | close | wait --event unlocked|done [--timeout s] | sites | config
 ```
 
 Exit codes: `0` ok, `1` failure, `2` usage/config, `3` timeout (`wait`), `4` no running stack
-(`status`/`close`/`wait`/`mcp` find the stack via `<home>/run/stack.json`; a dead pid counts as
+(`status`/`close`/`wait` find the stack via `<home>/run/stack.json`; a dead pid counts as
 "no running stack", and a live pid that is not a tapin gate — recycled pid or a stranger on the
-port — is removed, with `close` then exiting 0 and printing `nothing to close`).
+port — is removed, with `close` then exiting 0 and printing `nothing to close`). `tapin mcp`
+starts without a stack, warns once, and reports `NO_STACK` per tool until one is running.
 
 ## Next
 

@@ -1,6 +1,5 @@
 /**
- * HTML template for the phone page (PLAN §5.7 `page` module, ported from the legacy
- * in-gate page).
+ * HTML template for the phone page (PLAN §5.7 `page` module).
  *
  * Invariants this module protects:
  * - The document works under the UI server CSP (`default-src 'none'; script-src 'self';

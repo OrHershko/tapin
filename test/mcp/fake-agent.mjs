@@ -1,6 +1,6 @@
 /**
- * In-test HTTP server that emulates the legacy gate's agent routes (docs/api.md §1-§2),
- * including the vault-mode lock matrix of §2.32:
+ * In-test HTTP server that emulates the gate's agent routes (docs/api.md), including the
+ * vault-mode lock matrix of §2.32:
  *
  *   state L (locked, no browser)     -> agent routes 403 {"error":"locked"} except status/close
  *   state U (unlocked, agent shut)   -> still 403 locked until done (or restored cookies)
@@ -50,7 +50,7 @@ const AGENT_ROUTES = new Set([
 /**
  * @typedef {object} FakeAgentOptions
  * @property {string} [token] Agent token (first path segment), default 36 hex chars.
- * @property {boolean} [legacyLockedMessage] Answer 403 with the legacy-mode message instead of "locked".
+ * @property {boolean} [oldLockedMessage] Answer 403 with the earlier-version message instead of "locked".
  * @property {number} [restoredCookies] Cookies "restored" at unlock (agentGate = count > 0).
  */
 
@@ -60,7 +60,7 @@ const AGENT_ROUTES = new Set([
  * @property {FakeState} state
  * @property {Record<string, Record<string, unknown>>} lastBodies
  * @property {string[]} seenPaths
- * @property {boolean} legacyLockedMessage
+ * @property {boolean} oldLockedMessage
  * @property {number} restoredCookies
  */
 
@@ -82,7 +82,7 @@ const AGENT_ROUTES = new Set([
 
 /**
  * @param {string} url
- * @returns {string} URL without the query string (legacy strips it in responses).
+ * @returns {string} URL without the query string (the gate strips it in responses).
  */
 function stripQuery(url) {
   return url.split("?")[0];
@@ -200,7 +200,7 @@ function handlePost(ctx, route, body, res) {
 }
 
 /**
- * Route gates in legacy order (docs/api.md §1.1): token, route set, agent locked gate.
+ * Route gates in documented order (docs/api.md §1.1): token, route set, agent locked gate.
  *
  * @param {FakeCtx} ctx
  * @param {http.IncomingMessage} req
@@ -224,9 +224,7 @@ async function gate(ctx, req, res) {
     send(
       res,
       403,
-      ctx.legacyLockedMessage
-        ? { error: "the user has not pressed done yet" }
-        : { error: "locked" },
+      ctx.oldLockedMessage ? { error: "the user has not pressed done yet" } : { error: "locked" },
     );
     return null;
   }
@@ -273,7 +271,7 @@ export function createFakeAgent(options = {}) {
     },
     lastBodies: {},
     seenPaths: [],
-    legacyLockedMessage: options.legacyLockedMessage ?? false,
+    oldLockedMessage: options.oldLockedMessage ?? false,
     restoredCookies: options.restoredCookies ?? 0,
   };
   let port = 0;

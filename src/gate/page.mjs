@@ -2,8 +2,8 @@
  * Optional page-level helpers on top of the engine `Session` (PLAN §5.3, §5.5).
  *
  * Purpose: the Session contract exposes navigation, input, screenshots, storage state and
- * cookies, but not two things the legacy gate used: coordinate taps and in-page evaluation
- * (probe, localStorage, request replay). Both real adapters expose the Playwright page as
+ * cookies; coordinate taps and in-page evaluation (probe, localStorage, request replay) are
+ * provided here. Both real adapters expose the Playwright page as
  * the optional `session.page` handle, so these helpers use it without teaching the gate a
  * concrete engine name.
  *
@@ -84,7 +84,7 @@ export async function pageTitle(session) {
 }
 
 /**
- * Tap absolute viewport coordinates (legacy phone tap).
+ * Tap absolute viewport coordinates (phone tap).
  *
  * @param {import("./engine/types.mjs").Session} session
  * @param {number} x
@@ -99,7 +99,7 @@ export async function tapAt(session, x, y) {
 }
 
 /**
- * Geometry and focus metadata only (legacy probe): no field values.
+ * Geometry and focus metadata only (probe): no field values.
  *
  * @param {import("./engine/types.mjs").Session} session
  * @returns {Promise<Record<string, unknown>>}
@@ -177,7 +177,7 @@ export async function storageInPage(session) {
 }
 
 /**
- * Replay one request from inside the page (legacy `fetch`): the page's cookies, origin and
+ * Replay one request from inside the page (`fetch`): the page's cookies, origin and
  * CORS rules apply. The response body is capped at 20 KB.
  *
  * @param {import("./engine/types.mjs").Session} session

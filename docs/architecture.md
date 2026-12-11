@@ -93,5 +93,5 @@ window `unlockMin` (30 min), idle `idleMin` (15 min, real actions only), total `
 - [ui-server.md](ui-server.md), [ui-page.md](ui-page.md) — phone side.
 - [engines.md](engines.md) — engine interface and guard details.
 - [mcp.md](mcp.md) — MCP tools and CLI client.
-- [api.md](api.md) — legacy wire contract (ground truth from `legacy/`).
+- [api.md](api.md) — HTTP API wire contract.
 - [threat-model.md](threat-model.md) — assets, actors, mitigations, residual risks.

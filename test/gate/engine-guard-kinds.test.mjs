@@ -3,7 +3,7 @@
  *
  * The route/CDP handlers must classify a request as main-frame navigation, IFRAME DOCUMENT or
  * subresource and apply the matching rule: an iframe document must be https to a public
- * host (`http:` documents are denied), while plain-http SUBRESOURCES keep the legacy rule.
+ * host (`http:` documents are denied), while plain-http SUBRESOURCES keep the subresource rule.
  */
 
 import assert from "node:assert/strict";

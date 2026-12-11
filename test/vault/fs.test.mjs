@@ -120,7 +120,7 @@ test("invalid atomic write arguments are typed errors", () => {
   });
 });
 
-test("keepBackup:false matches the legacy lockout write (no .bak file)", () => {
+test("keepBackup:false matches the lockout write (no .bak file)", () => {
   const dir = tmp();
   try {
     writeVaultFile(dir, "lockout.json", Buffer.from('{"fails":0}'), { keepBackup: false });

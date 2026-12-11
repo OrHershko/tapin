@@ -2,7 +2,7 @@
  * Credential-scoped agent access and the in-memory request log (PLAN §4/I9, §5.4, §5.5).
  *
  * Purpose: implement the `cookies`, `storage`, `reqlog` and `fetch` routes behind
- * `agent.unsafeCredentialAccess`, always scoped to ONE site exactly like legacy `devscope`.
+ * `agent.unsafeCredentialAccess`, always scoped to ONE site (the single-site scope rule).
  *
  * Invariants this module protects:
  * - one scope per unlock window: `startSite` when selected, else the first selected site;

@@ -4,7 +4,8 @@
  * Invariants (PLAN §3, §5.5): base URL must be loopback unless `allowRemote: true`; the agent
  * token rides in the first path segment, is read FRESH on every request via `readToken` and is
  * never logged, never put in an error message and never returned; HTTP 403 {"error":"locked"}
- * (and the legacy-mode variant) maps to `LockedError`, other failures to `TapinError` codes.
+ * (and the earlier-version lock message) maps to `LockedError`, other failures to `TapinError`
+ * codes.
  */
 
 import net from "node:net";
@@ -60,7 +61,7 @@ import { LockedError, TapinError } from "../errors.mjs";
 
 /** Default per-request timeout; nav gets a longer one (page.goto allows 30 s server-side). */
 export const DEFAULT_TIMEOUT_MS = 10_000;
-/** Timeout for POST nav (legacy page.goto timeout is 30 s). */
+/** Timeout for POST nav (the gate's page.goto timeout is 30 s). */
 export const NAV_TIMEOUT_MS = 35_000;
 
 /** Stable error codes by HTTP status (docs/api.md §1.2). */
@@ -76,7 +77,7 @@ const STATUS_CODES = {
   502: "AGENT_BAD_GATEWAY",
 };
 
-/** Locked-gate error bodies of vault mode and legacy mode (docs/api.md §1.1 gate 2). */
+/** Locked-gate error bodies: vault mode and the earlier-version message (docs/api.md §1.1 gate 2). */
 const LOCKED_MESSAGES = new Set(["locked", "the user has not pressed done yet"]);
 
 /**

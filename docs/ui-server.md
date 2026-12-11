@@ -81,12 +81,11 @@ The phone client opens the value after Done; `/finish` re-checks it before redir
    An entry with a port matches only that exact `host:port`; an entry without a port matches
    the bare host or the host at the port this server actually listens on (never another
    port). Failure: `421`. This is the DNS-rebinding guard.
-2. **Sec-Fetch-Site** (legacy rule): when present it must be `same-origin` or `none`;
-   otherwise `403`.
+2. **Sec-Fetch-Site**: when present it must be `same-origin` or `none`; otherwise `403`.
 3. **URL**: origin-form only (`/...`), at most 2048 characters, no `//` prefix, no encoded
    separators (`%2f`, `%5c`, `%00`) and no raw backslash. The route is the first path
    segment; extra segments are 404.
-4. **POST**: `Origin` must be exactly `https://<Host>`; the legacy `http://<Host>` form is
+4. **POST**: `Origin` must be exactly `https://<Host>`; the plain `http://<Host>` form is
    accepted **only** when `config.remote.mode === "none"` (loopback test hook). Then
    `Content-Type` must match `application/json`. Errors: 403 / 415.
 5. **Body**: at most 4096 bytes, enforced for both declared `Content-Length` and chunked
@@ -240,7 +239,7 @@ ports directly).
 - Reach the page, `/frame`, `/status`, `/mode`, `/enroll`, `/unlock`, `/passkey-*`,
   `/finish` or assets without the session cookie. The cookie is 24 random bytes, compared
   constant-time; a new pairing replaces it, and a lockout clears it.
-- Proxy arbitrary routes to the gate: only the ten phone routes are forwarded, always with
+- Proxy arbitrary routes to the gate: only the eleven phone routes are forwarded, always with
   the UI's phone token. Agent routes (`snap`, `text`, `cookies`, `close`, ...) are not
   reachable through the UI at all.
 - Call the gate directly: it binds `127.0.0.1` only.

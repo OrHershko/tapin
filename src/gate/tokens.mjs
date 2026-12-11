@@ -10,7 +10,7 @@
  * - both role comparisons always run before a role is chosen, so an unknown token yields the
  *   same amount of comparison work as a token that matches one role;
  * - if the tokens are identical (impossible after boot validation) the phone role wins,
- *   matching the legacy `phone || agent` ordering without granting agent-only routes.
+ *   matching the documented `phone || agent` ordering without granting agent-only routes.
  */
 
 import crypto from "node:crypto";

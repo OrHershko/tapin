@@ -8,7 +8,7 @@ import globals from "globals";
 
 export default [
   {
-    ignores: ["legacy/**", "node_modules/**", "coverage/**", ".tapin/**"],
+    ignores: ["node_modules/**", "coverage/**", ".tapin/**"],
   },
   js.configs.recommended,
   n.configs["flat/recommended-module"],

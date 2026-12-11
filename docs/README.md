@@ -12,7 +12,7 @@
 - [ui-page.md](ui-page.md) — the phone page: structure, CSP, i18n, tests.
 - [engines.md](engines.md) — engine interface, Camoufox/Chromium adapters, navigation guard, adding an engine.
 - [mcp.md](mcp.md) — MCP server registration, tools, the NEEDS_HUMAN flow, CLI client commands.
-- [api.md](api.md) — legacy HTTP API, ground truth from `legacy/` (wire contract).
+- [api.md](api.md) — HTTP API wire contract: routes, roles, request/response shapes.
 - [threat-model.md](threat-model.md) — assets, actors, trust boundaries, mitigations, residual risks.
 - [SECURITY.md](../SECURITY.md) — how to report a vulnerability, scope, supported versions.
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — dev setup, standards, adding a site or an engine.

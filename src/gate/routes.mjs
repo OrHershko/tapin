@@ -4,17 +4,17 @@
  * Purpose: every gate route — its method, role, allowed states, agent-open requirement and
  * optional capability flag — is declared exactly once here. The phone route set, the
  * locked-OK set, the pre-unlock gate and the documentation table are all derived from this
- * data, so the legacy bug where three hand-maintained lists drifted apart cannot recur.
+ * data, so hand-maintained lists cannot drift apart.
  *
  * Invariants this module protects:
  * - an unknown route, a route of the other role, and a route disabled by a capability flag
  *   all answer the same `404 {"error":"route"}`;
- * - method handling matches the legacy server: POST on a GET-only route is 404 `route`,
+ * - method handling matches the documented wire format: POST on a GET-only route is 404 `route`,
  *   any other wrong method is 405 `method`;
  * - agent routes marked `agentOpen` are 403 `locked` until the owner pressed Done; a
  *   restored session makes `status.loggedIn` true but never opens them;
  * - `status` and `close` are the only agent routes that work in every state, as I2 requires;
- * - the legacy routes removed by the §5.5 ruling (`apiget`, `auth`, `headers`, `reqkeys`,
+ * - the routes removed by the §5.5 ruling (`apiget`, `auth`, `headers`, `reqkeys`,
  *   `captures`) and the in-gate phone page are intentionally absent.
  */
 
@@ -194,7 +194,7 @@ function methodRejection(entry, method) {
  */
 
 /**
- * Apply the legacy gate order to one request: route/role, method, state, agent-open.
+ * Apply the gate order to one request: route/role, method, state, agent-open.
  *
  * @template {RouteInfo} T
  * @param {readonly T[]} table
@@ -206,7 +206,7 @@ export function decideGate(table, request) {
   if (!route || !roleAllows(route.role, request.role)) {
     return { ok: false, status: 404, body: { error: "route" } };
   }
-  // Legacy order: the locked/agent-open gates run before the method fallback, so a locked
+  // Gate order: the locked/agent-open gates run before the method fallback, so a locked
   // route answers 403 even when the method is wrong.
   if (!route.states.includes(request.state)) {
     return { ok: false, status: 403, body: { error: "locked" } };

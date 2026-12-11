@@ -10,8 +10,8 @@
  *   Number.MAX_SAFE_INTEGER) until an operator fixes or removes it; it is never treated as a
  *   fresh state and never silently overwritten by `recordFailure`.
  * - All time comes from the injected `now` argument; tests can advance the clock deterministically.
- * - The file format stays `{fails, until, lockouts}` (compact JSON, 0600, no `.bak`) so legacy
- *   copies keep working.
+ * - The file format stays `{fails, until, lockouts}` (compact JSON, 0600, no `.bak`) so lockout
+ *   files written by earlier tapin versions keep working.
  */
 
 import { LockedError } from "../errors.mjs";
@@ -144,7 +144,7 @@ export function clearFailures(dir) {
   try {
     putLock(dir, { fails: 0, until: 0, lockouts: state.lockouts });
   } catch {
-    // best effort by legacy contract: the previous counters stay in place (fail safe)
+    // best effort by contract: the previous counters stay in place (fail safe)
   }
 }
 

@@ -31,14 +31,14 @@ Unknown keys are rejected. `loginUrl` hostnames must be public: no IP literals i
 ## What `hosts` vs `family` vs `ssoHosts` mean
 
 - **`hosts`** — the site's own hostnames the browser may navigate to as the main frame (the
-  legacy `ACTIVE_HOSTS`). Subdomains are included by the usual anchored pattern.
-- **`family`** — every hostname attributed to the site for session storage (the legacy
-  `SITE_FAMILY`): a cookie domain matches after stripping one leading dot and lowercasing, and
+  main-frame allow-list). Subdomains are included by the usual anchored pattern.
+- **`family`** — every hostname attributed to the site for session storage (the session-family
+  list): a cookie domain matches after stripping one leading dot and lowercasing, and
   the first matching site wins (`siteOfCookieDomain`); an origin counts only when it is
   `https:` (`siteOfOrigin`). Asset/CDN hosts that share the session belong here, not in
   `hosts`. Google/IdP cookies are never persisted — only the site's own family.
 - **`ssoHosts`** — IdP hosts that may be opened as top-level navigation while logging in
-  (the legacy `SSO_HOSTS`). Empty array means none.
+  (the SSO host list). Empty array means none.
 
 ## Regex rules
 
