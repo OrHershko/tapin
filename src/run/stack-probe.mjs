@@ -47,9 +47,9 @@ function errText(err) {
 
 /**
  * @param {string[]} argv A process command line (argv[0] is usually the node binary).
- * @returns {boolean} True for the known tapin entry points / binaries.
+ * @returns {boolean} True for the known tapin entry points / binaries, absolute or relative.
  */
-function looksLikeTapin(argv) {
+export function looksLikeTapinCmdline(argv) {
   return argv.some((arg) => {
     const normal = String(arg).replaceAll("\\", "/").toLowerCase();
     if (normal === "" || normal.includes("\0")) return false;
@@ -57,8 +57,8 @@ function looksLikeTapin(argv) {
     return (
       base === "tapin" ||
       base.startsWith("tapin-") ||
-      normal.endsWith("/src/cli/index.mjs") ||
-      normal.endsWith("/src/run/supervisor.mjs")
+      normal.endsWith("src/cli/index.mjs") ||
+      normal.endsWith("src/run/supervisor.mjs")
     );
   });
 }
@@ -78,7 +78,7 @@ export function isTapinProcess(pid) {
   if (process.platform === "linux") {
     try {
       const raw = readFileSync(`/proc/${pid}/cmdline`);
-      return looksLikeTapin(raw.toString("utf8").split("\0").filter(Boolean));
+      return looksLikeTapinCmdline(raw.toString("utf8").split("\0").filter(Boolean));
     } catch {
       return false;
     }
@@ -88,7 +88,7 @@ export function isTapinProcess(pid) {
       encoding: "utf8",
       timeout: 1000,
     });
-    return result.status === 0 && looksLikeTapin([result.stdout]);
+    return result.status === 0 && looksLikeTapinCmdline([result.stdout]);
   }
   return true;
 }

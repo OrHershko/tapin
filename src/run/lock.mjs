@@ -11,7 +11,7 @@
  *   every stop path (including startup failure) leaves the run dir empty.
  */
 
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, linkSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
@@ -28,6 +28,27 @@ export const STACK_LOCK_NAME = "stack.lock";
  */
 export function stackLockPath(runDir) {
   return path.join(runDir, STACK_LOCK_NAME);
+}
+
+/**
+ * Publish the lock with its pid already present: write a private temp file, then hard-link it
+ * to `stack.lock` (link is atomic and fails with EEXIST). A plain open+write leaves a window in
+ * which another process reads an empty lock and wrongly removes it (observed with two real CLI
+ * starts). The returned read fd is kept for the whole run.
+ *
+ * @param {string} file
+ * @returns {number} fd of the published lock file.
+ */
+function publishLock(file) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, `${process.pid}\n`, { mode: 0o600, flag: "wx" });
+  try {
+    linkSync(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+  return openSync(file, "r");
 }
 
 /**
@@ -80,9 +101,7 @@ export function acquireStackLock(runDir, deps = {}) {
   const file = stackLockPath(runDir);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const fd = openSync(file, "wx", 0o600);
-      writeSync(fd, `${process.pid}\n`);
-      return fd;
+      return publishLock(file);
     } catch (err) {
       if (
         !err ||

@@ -21,10 +21,11 @@ tapin start (supervisor, foreground, owns the terminal)
 
 - Children are spawned with `child_process.spawn(process.execPath, [<main.mjs>], { stdio: ["pipe","pipe","pipe"] })`.
 - Before anything is spawned, `tapin start` takes the release-style `<home>/run/stack.lock`
-  (`open(..., "wx", 0600)`, fd kept open) so two concurrent starts cannot share one home and
-  vault. A second start that finds the lock checks whether the recorded pid is a live tapin
-  supervisor: live → usage error naming the pid, stale → remove and retry once. The lock is
-  removed together with the other run files on every stop path.
+  (0600, pid content published atomically by temp file + hard link, fd kept open) so two
+  concurrent starts cannot share one home and vault. A second start that finds the lock checks
+  whether the recorded pid is a live tapin supervisor: live → usage error naming the pid, stale
+  → remove and retry once. The lock is removed together with the other run files on every stop
+  path.
 - A recorded stack is live only if its pid is a tapin supervisor **and** the gate answers
   `GET /<token>/status` with the documented shape within 500 ms. A dead pid, a recycled pid or
   a stranger port is a stale record: `tapin start` proceeds and `tapin close` removes it and

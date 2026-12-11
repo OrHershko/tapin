@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { spawn as realSpawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -164,6 +164,11 @@ test("the lock file is held while the stack runs and gone after a normal stop", 
   }
   const lock = path.join(home, "run", "stack.lock");
   assert.equal(await exists(lock), true, "the lock file exists while the stack runs");
+  assert.equal(
+    (await readFile(lock, "utf8")).trim(),
+    String(process.pid),
+    "the lock content is published atomically with the pid",
+  );
   sink.handlers.SIGTERM?.();
   assert.equal(await running, 0);
   assert.equal(await exists(lock), false, "the lock file is removed at shutdown");

@@ -14,9 +14,29 @@ import path from "node:path";
 import test from "node:test";
 
 import { createLogger } from "../../src/logger.mjs";
+import { looksLikeTapinCmdline } from "../../src/run/stack-probe.mjs";
 import { readStackFile, stackFilePath, writeStackFile } from "../../src/run/stack-file.mjs";
 
 const TOKEN = "ab".repeat(24);
+
+test("the tapin identity matcher accepts relative and absolute entry paths, not strangers", () => {
+  for (const argv of [
+    ["node", "src/cli/index.mjs", "start"],
+    ["node", "/opt/tapin/src/cli/index.mjs", "start"],
+    ["node", "C:\\tapin\\src\\cli\\index.mjs", "start"],
+    ["/usr/local/bin/tapin", "start"],
+    ["node", "test/fixtures/tapin-supervisor-stub.mjs"],
+  ]) {
+    assert.equal(looksLikeTapinCmdline(argv), true, argv.join(" "));
+  }
+  for (const argv of [
+    ["sleep", "60"],
+    ["node", "-e", "setTimeout(() => {}, 60000)"],
+    ["node", "/home/x/other.mjs"],
+  ]) {
+    assert.equal(looksLikeTapinCmdline(argv), false, argv.join(" "));
+  }
+});
 
 /** @returns {Promise<string>} */
 async function tmpHome() {
