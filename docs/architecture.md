@@ -48,7 +48,7 @@ engine (`camoufox` default, `chromium`, `fake` for tests). A `Session` exposes `
 `profile`), `totp.enc` (same cipher, different salt), `passkey.enc` (plain JSON holding the
 32-byte vault key wrapped under the passkey PRF), `lockout.json`. Atomic writes keep a `.bak`.
 The passkey unwraps the key obtained from decrypting `profile.vault`; the TOTP key is never
-the vault key. See [threat-model.md](threat-model.md#36-vault-crypto-legacyremote_vaultmjs) and
+the vault key. See [threat-model.md](threat-model.md#9-vault-crypto-and-lockout) and
 `src/vault/`.
 
 ## Guard
@@ -57,7 +57,7 @@ Installed by the engine before the first request (PAC data URL for Camoufox, Pla
 CDP for Chromium): HTTPS only, public resolved addresses only — no loopback, LAN, IP literals,
 `file:`, or tunnel hosts — and the main frame additionally restricted to the selected sites'
 hosts plus their SSO hosts. Popups are closed, service workers blocked. See
-[engines.md](engines.md#navigation-guard) and [threat-model.md](threat-model.md#35-navigation-guard-browser-confinement).
+[engines.md](engines.md#navigation-guard) and [threat-model.md](threat-model.md#8-navigation-guard).
 
 ## Two roles, two tokens
 

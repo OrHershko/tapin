@@ -117,11 +117,8 @@ test("every relative markdown link and #anchor resolves (GitHub slug rules)", ()
 });
 
 test("slugify follows the GitHub rules used by the link checker", () => {
-  assert.equal(slugify("3.1 Pairing link"), "31-pairing-link");
-  assert.equal(
-    slugify("3.6 Vault crypto (`legacy/remote_vault.mjs`)"),
-    "36-vault-crypto-legacyremote_vaultmjs",
-  );
-  assert.equal(slugify("Navigation guard"), "navigation-guard");
+  assert.equal(slugify("5. Pairing link"), "5-pairing-link");
+  assert.equal(slugify("9. Vault crypto and lockout"), "9-vault-crypto-and-lockout");
+  assert.equal(slugify("8. Navigation guard"), "8-navigation-guard");
   assert.equal(slugify("ui.pairFragment"), "uipairfragment");
 });
