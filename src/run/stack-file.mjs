@@ -13,11 +13,12 @@
  *   platform default state dir.
  */
 
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { TapinError } from "../errors.mjs";
+import { writePrivateFile } from "./file-write.mjs";
 import { probeStack, removeStaleRunFiles } from "./stack-probe.mjs";
 
 export { probeStack };
@@ -181,10 +182,7 @@ export async function writeStackFile(home, record) {
   const dir = runDirPath(home);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
-  const tmp = path.join(dir, `stack.json.${process.pid}.tmp`);
-  await writeFile(tmp, `${JSON.stringify(clean, null, 2)}\n`, { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, stackFilePath(home));
+  await writePrivateFile(stackFilePath(home), `${JSON.stringify(clean, null, 2)}\n`);
 }
 
 /**

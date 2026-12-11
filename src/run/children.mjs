@@ -11,10 +11,9 @@
  *   (addition to §5.7, documented in docs/supervisor.md).
  */
 
-import { chmod, rename, writeFile } from "node:fs/promises";
-
 import { TapinError } from "../errors.mjs";
 import { redactText } from "../logger.mjs";
+import { writePrivateFile } from "./file-write.mjs";
 
 /** @typedef {import("./types.mjs").Ctx} Ctx */
 /** @typedef {import("./types.mjs").State} State */
@@ -284,9 +283,5 @@ export async function awaitReady(ctx, rec) {
  * @returns {Promise<void>}
  */
 export async function writeAgentToken(file, token) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, `${token}\n`, { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, file);
-  await chmod(file, 0o600);
+  await writePrivateFile(file, `${token}\n`);
 }
