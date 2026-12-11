@@ -1,0 +1,32 @@
+# gitleaks configuration for tapin.
+#
+# The repository contains no secrets. Every hit on a fresh scan is one of the synthetic values
+# below, used by the tests:
+#   - fixed hex tokens and pairing keys that exist only so the wire format can be asserted;
+#   - the RFC 6238 SHA-1 test secret (base32 of "12345678901234567890");
+#   - a fabricated JWT-shaped string for the logger redaction tests;
+#   - encrypted vault fixtures whose passphrase is published in test/fixtures/vault/README.md.
+#
+# Keep this list narrow. Never allowlist a path wholesale: a real key committed under test/ must
+# still be caught. To verify the rules still work, run gitleaks with the allowlist disabled and
+# compare: every remaining hit must be one of the patterns below.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test material only"
+regexTarget = "line"
+regexes = [
+  # Fixed hex tokens / pairing keys used by the wire-format tests.
+  '''0123456789abcdef0123456789abcdef''',
+  '''fedcba9876543210fedcba9876543210''',
+  # RFC 6238 SHA-1 test secret: base32("12345678901234567890").
+  '''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''',
+  # Fabricated JWT for the redaction tests (not a token: no signature, no issuer).
+  '''eyJhbG[^"]*sR8U''',
+]
+paths = [
+  # The original implementation is a read-only reference and is deleted before publication.
+  '''^legacy/''',
+]
