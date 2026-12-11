@@ -10,6 +10,10 @@
  * - Bodies the UI handles locally (passphrase, unwrapped vault key, PRF output, codes) are never
  *   logged, echoed or put in a URL; only the unwrapped vault key travels onward, base64-encoded.
  * - Every call has a timeout; a dead gate maps to a typed `TapinError` the server answers as 502.
+ * - Connections are never reused (`Connection: close`): the gate reaps idle keep-alive sockets
+ *   after 5 s, and a slow scrypt unlock blocks this event loop for longer than that, so a pooled
+ *   socket can be half-closed when the next request is written. Node's fetch then fails with
+ *   ECONNRESET and a legitimate vault operation would be lost.
  */
 
 import { TapinError } from "../errors.mjs";
@@ -77,7 +81,7 @@ function headerRecord(response) {
  */
 async function gateRequest(client, route, method, body, timeoutMs) {
   /** @type {Record<string, string>} */
-  const headers = {};
+  const headers = { connection: "close" };
   if (body !== null) {
     headers["content-type"] = "application/json";
     headers["content-length"] = String(Buffer.byteLength(body));
