@@ -30,12 +30,15 @@ test("siteOfCookieDomain matches the legacy siteOfCookie semantics on the github
   assert.equal(reg.siteOfCookieDomain("cdn.githubassets.com"), "github");
   assert.equal(reg.siteOfCookieDomain("WWW.GitHub.COM"), "github");
   assert.equal(reg.siteOfCookieDomain(".GITHUB.COM"), "github");
+  assert.equal(reg.siteOfCookieDomain("github.com."), "github");
+  assert.equal(reg.siteOfCookieDomain(".GITHUB.COM."), "github");
   assert.equal(reg.siteOfCookieDomain("example.com"), "example");
   assert.equal(reg.siteOfCookieDomain("sub.example.com"), "example");
   const noMatch = [
     "evilgithub.com",
     "github.com.evil.io",
-    "github.com.", // trailing dot
+    "github.com..", // two trailing dots is not a valid FQDN spelling
+    "github.com.evil.io.",
     "g\u0456thub.com", // homoglyph (Cyrillic i)
     "xn--githb-3ve.com", // punycode look-alike
     "accounts.google.com",
@@ -52,30 +55,43 @@ test("siteOfOrigin matches the legacy siteOfOrigin semantics (https only)", () =
   assert.equal(reg.siteOfOrigin("https://github.com"), "github");
   assert.equal(reg.siteOfOrigin("https://api.github.com/path?q=1"), "github");
   assert.equal(reg.siteOfOrigin("HTTPS://GITHUB.COM"), "github");
+  assert.equal(reg.siteOfOrigin("https://github.com./login"), "github");
   assert.equal(reg.siteOfOrigin("https://example.com"), "example");
-  for (const o of ["http://github.com", "https://github.com.evil.io", "garbage", "", undefined]) {
+  for (const o of [
+    "http://github.com",
+    "https://github.com.evil.io",
+    "https://github.com.evil.io./",
+    "https://github.com../",
+    "garbage",
+    "",
+    undefined,
+  ]) {
     assert.equal(reg.siteOfOrigin(o), null, String(o));
   }
 });
 
-// Ported from legacy "familyHostOk": strip one leading dot, lowercase, any family regex matches.
-test("familyHostOk semantics: leading dot stripped, case-insensitive, no look-alikes", () => {
+// Ported from legacy "familyHostOk": strip one leading dot, lowercase, strip one trailing
+// dot (FQDN form), any family regex matches.
+test("familyHostOk semantics: leading/trailing dot stripped, case-insensitive, no look-alikes", () => {
   const fam = reg.familyRegexes(["github"]).github;
   const hostOk = (/** @type {unknown} */ d) =>
     fam.some((r) =>
       r.test(
         String(d ?? "")
           .replace(/^\./, "")
-          .toLowerCase(),
+          .toLowerCase()
+          .replace(/\.$/, ""),
       ),
     );
   assert.equal(hostOk(".github.com"), true);
   assert.equal(hostOk("www.github.com"), true);
   assert.equal(hostOk("raw.githubusercontent.com"), true);
+  assert.equal(hostOk("github.com."), true);
+  assert.equal(hostOk(".GITHUB.COM."), true);
   assert.equal(hostOk("evilgithub.com"), false);
   assert.equal(hostOk("accounts.google.com"), false);
+  assert.equal(hostOk("github.com.."), false);
   assert.equal(hostOk(undefined), false);
-  assert.equal(hostOk("github.com."), false);
 });
 
 // Legacy okHost: ACTIVE_HOSTS.some((h) => h.test(url.hostname)) over the selected sites.

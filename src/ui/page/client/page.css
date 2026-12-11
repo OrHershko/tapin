@@ -265,6 +265,7 @@ body {
 }
 
 .gate button.pri {
+  /* White on blue: icons use fill/stroke currentColor, so the glyph matches the label. */
   background: var(--accent);
   color: #fff;
 }

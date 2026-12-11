@@ -1,11 +1,14 @@
 /**
  * Site-file schema and validator (PLAN §5.2). Invariants: every `Site` comes only from
  * `validateSite` (strict shape, unknown keys rejected, bounded fields, https loginUrl with a
- * public hostname, patterns compiled once into anchored frozen RegExps); no pattern may match
- * loopback/metadata hosts or be backtracking-prone (nested quantifiers like `(a+)+`, `(.*)*`);
- * the loginUrl host must be inside the site's own family. Failures are ConfigErrors.
+ * public hostname, patterns compiled once into anchored frozen RegExps); no pattern may use
+ * lookahead/lookbehind or backreferences, match loopback/metadata hosts, or fail the
+ * 253-character adversarial ReDoS probe in `node:vm`; static shape checks reject nested
+ * quantifiers like `(a+)+`, `(.*)*`; the loginUrl host must be inside the site's own family.
+ * Failures are ConfigErrors.
  */
 import { ConfigError } from "../errors.mjs";
+import { findUnsupportedConstruct, isRedosProne, survivesRedosProbe } from "./pattern-safety.mjs";
 /**
  * A validated site (object, arrays and RegExp elements frozen; regexes have no flags).
  * @typedef {object} Site
@@ -16,15 +19,6 @@ import { ConfigError } from "../errors.mjs";
  * @property {readonly RegExp[]} ssoHosts anchored regexes for SSO/IdP hosts allowed as top-level navigation
  * @property {string | null} notes optional free text <= 500 chars @property {boolean} allowPort non-443 port allowed
  */
-/** @typedef {object} Quant @property {number} min @property {number | null} max (null = unbounded) */
-/**
- * Regex parse-tree node (all fields always present so tsc narrows on `type`).
- * @typedef {object} ReNode
- * @property {"seq"|"alt"|"group"|"atom"|"class"} type @property {Quant|null} quant
- * @property {ReNode[]} children (seq/alt) @property {ReNode|null} body (group)
- * @property {string} ch @property {boolean} escaped @property {boolean} negated @property {Set<string>} chars @property {boolean} overlapAll
- */
-/** @typedef {object} ClassInfo @property {boolean} negated @property {Set<string>} chars @property {boolean} overlapAll */
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 const HOSTNAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
@@ -184,6 +178,12 @@ function compileAnchored(item, field, where) {
       `${where}: ${field} regex must be anchored (^...$): "${source.slice(0, 60)}"`,
     );
   }
+  const unsupported = findUnsupportedConstruct(source);
+  if (unsupported !== null) {
+    throw new ConfigError(
+      `${where}: ${field} regex must not use ${unsupported}: "${source.slice(0, 60)}"`,
+    );
+  }
   let re;
   try {
     re = new RegExp(source);
@@ -198,203 +198,11 @@ function compileAnchored(item, field, where) {
       `${where}: ${field} regex is catastrophic-backtracking-prone: "${source.slice(0, 60)}"`,
     );
   }
+  if (!survivesRedosProbe(re, source)) {
+    throw new ConfigError(
+      `${where}: ${field} regex is catastrophic-backtracking-prone (ReDoS probe timed out): ` +
+        `"${source.slice(0, 60)}"`,
+    );
+  }
   return Object.freeze(re);
-}
-// ---- ReDoS detector: reject quantified groups whose body contains an inner quantified atom
-// ---- not anchored by a disjoint mandatory follower (`(a+)+`, `(.*)*`, `((a+))+`, `(a?)+`).
-// ---- The standard subdomain shape `(?:[a-z0-9-]+\.)*` stays allowed (the `\.` anchors it).
-
-/** @returns {Omit<ReNode, "type">} */
-function nodeDefaults() {
-  return {
-    quant: null,
-    children: [],
-    body: null,
-    ch: "",
-    escaped: false,
-    negated: false,
-    chars: new Set(),
-    overlapAll: false,
-  };
-}
-/** @param {ReNode["type"]} type @param {Partial<ReNode>} extra @returns {ReNode} */
-function mkNode(type, extra) {
-  return { ...nodeDefaults(), type, ...extra };
-}
-/** @param {string} e @returns {ClassInfo | null} class shorthand (`\d`,`\w`,`\s` + negations), else null */
-function escapeClass(e) {
-  if (e === "d" || e === "D")
-    return { negated: e === "D", chars: new Set("0123456789".split("")), overlapAll: e === "D" };
-  if (e === "w" || e === "W") {
-    return {
-      negated: e === "W",
-      chars: new Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".split("")),
-      overlapAll: e === "W",
-    };
-  }
-  if (e === "s" || e === "S")
-    return {
-      negated: e === "S",
-      chars: new Set([" ", "\t", "\n", "\r", "\f", "\v"]),
-      overlapAll: e === "S",
-    };
-  return null;
-}
-/** @param {Set<string>} chars @param {string} lo @param {string} hi @returns {boolean} false when too wide to enumerate */
-function addRange(chars, lo, hi) {
-  const a = lo.codePointAt(0);
-  const b = hi.codePointAt(0);
-  if (a === undefined || b === undefined || b < a || b - a > 1024) return false;
-  for (let c = a; c <= b; c++) chars.add(String.fromCodePoint(c));
-  return true;
-}
-/** @param {string} s @param {number} j @returns {{ ch: string, wide: boolean, next: number }} */
-function readClassChar(s, j) {
-  if (s[j] !== "\\") return { ch: s[j], wide: false, next: j + 1 };
-  const e = s[j + 1] ?? "";
-  if ("dDwWsS".includes(e)) return { ch: e, wide: true, next: j + 2 };
-  return { ch: e, wide: false, next: j + 2 };
-}
-/** @param {string} s @param {number} j @param {Set<string>} chars @returns {{ wide: boolean, next: number }} */
-function readClassMember(s, j, chars) {
-  const lo = readClassChar(s, j);
-  let next = lo.next;
-  let wide = lo.wide;
-  if (s[next] === "-" && s[next + 1] !== "]" && s[next + 1] !== undefined && !lo.wide) {
-    const hi = readClassChar(s, next + 1);
-    next = hi.next;
-    wide = hi.wide || !addRange(chars, lo.ch, hi.ch);
-  } else if (!lo.wide) {
-    chars.add(lo.ch);
-  }
-  return { wide, next };
-}
-/** @param {string} s @param {number} i index of "[" @returns {[ClassInfo, number]} info + index after "]" */
-function parseClass(s, i) {
-  let j = i + 1;
-  const negated = s[j] === "^";
-  if (negated) j += 1;
-  const chars = new Set();
-  let overlapAll = false;
-  let first = true;
-  while (j < s.length && (s[j] !== "]" || first)) {
-    first = false;
-    const m = readClassMember(s, j, chars);
-    j = m.next;
-    overlapAll = overlapAll || m.wide;
-  }
-  if (chars.size > 1024) overlapAll = true;
-  return [{ negated, chars, overlapAll }, j + 1];
-}
-/** @param {string} s @param {number} i @param {ReNode} node @returns {number} index after any quantifier */
-function readQuant(s, i, node) {
-  const c = s[i];
-  if (c === "+" || c === "*" || c === "?") {
-    node.quant = c === "?" ? { min: 0, max: 1 } : { min: 1, max: null };
-    return i + 1 + (s[i + 1] === "?" || s[i + 1] === "+" ? 1 : 0);
-  }
-  if (c === "{") {
-    const m = /^\{(\d+)(?:,(\d*))?\}/.exec(s.slice(i));
-    if (m) {
-      const min = Number(m[1]);
-      node.quant = { min, max: m[2] === undefined ? min : m[2] === "" ? null : Number(m[2]) };
-      return i + m[0].length + (s[i + m[0].length] === "?" ? 1 : 0);
-    }
-  }
-  return i;
-}
-/**
- * @param {string} s @param {number} i @param {boolean} inGroup stop at the enclosing ")"
- * @returns {[ReNode, number]} the parsed node and the next index
- */
-function parse(s, i, inGroup) {
-  /** @type {ReNode[][]} */
-  const branches = [[]];
-  let j = i;
-  while (j < s.length) {
-    const c = s[j];
-    if (c === ")" && inGroup) break;
-    if (c === "|") {
-      branches.push([]);
-      j += 1;
-      continue;
-    }
-    /** @type {ReNode} */
-    let node;
-    if (c === "(") {
-      const [body, k] = parse(s, j + 1, true);
-      node = mkNode("group", { body });
-      j = readQuant(s, k + 1, node);
-    } else if (c === "[") {
-      const [cls, k] = parseClass(s, j);
-      node = mkNode("class", cls);
-      j = readQuant(s, k, node);
-    } else if (c === "\\") {
-      const e = s[j + 1] ?? "";
-      const cls = escapeClass(e);
-      node = cls ? mkNode("class", cls) : mkNode("atom", { ch: e, escaped: true });
-      j = readQuant(s, j + 2, node);
-    } else {
-      node = mkNode("atom", { ch: c });
-      j = readQuant(s, j + 1, node);
-    }
-    branches[branches.length - 1].push(node);
-  }
-  const seqs = branches.map((children) => mkNode("seq", { children }));
-  const node = seqs.length === 1 ? seqs[0] : mkNode("alt", { children: seqs });
-  return [node, j];
-}
-/** @param {ReNode} node @returns {ClassInfo} */
-function toClass(node) {
-  if (node.type === "class")
-    return { negated: node.negated, chars: node.chars, overlapAll: node.overlapAll };
-  if (node.type === "atom" && node.ch === "." && !node.escaped) {
-    return { negated: false, chars: new Set(), overlapAll: true };
-  }
-  if (node.type === "atom") return { negated: false, chars: new Set([node.ch]), overlapAll: false };
-  return { negated: false, chars: new Set(), overlapAll: true };
-}
-/**
- * True when `next` (the mandatory follower of a quantified atom) cannot start with a char the
- * atom can also match, i.e. the repetition boundary is unambiguous.
- * @param {ReNode} atom @param {ReNode} next @returns {boolean}
- */
-function disjointFollow(atom, next) {
-  const a = toClass(atom);
-  const b = toClass(next);
-  if (a.overlapAll || b.overlapAll || a.negated || b.negated) return false;
-  for (const ch of b.chars) if (a.chars.has(ch)) return false;
-  return true;
-}
-/** @param {ReNode} node @returns {boolean} */
-function seqAmbiguous(node) {
-  for (let i = 0; i < node.children.length; i++) {
-    const child = node.children[i];
-    if (child.quant === null) continue;
-    if (child.type !== "group") {
-      const next = node.children[i + 1];
-      if (next === undefined || !disjointFollow(child, next)) return true;
-    }
-  }
-  return false;
-}
-/** @param {ReNode} node @returns {boolean} subtree holds an unanchored quantified atom / ambiguous alternation */
-function ambiguousInside(node) {
-  if (node.type === "seq") return seqAmbiguous(node) || node.children.some(ambiguousInside);
-  if (node.type === "alt") return node.children.some(ambiguousInside);
-  if (node.type === "group") return ambiguousInside(node.body ?? mkNode("seq", {}));
-  return false;
-}
-/** @param {ReNode} node @returns {boolean} */
-function hasDanger(node) {
-  if (node.type === "seq" || node.type === "alt") return node.children.some(hasDanger);
-  if (node.type === "group") {
-    const body = node.body ?? mkNode("seq", {});
-    return (node.quant !== null && ambiguousInside(body)) || hasDanger(body);
-  }
-  return false;
-}
-/** @param {string} source compiled, anchored pattern @returns {boolean} */
-function isRedosProne(source) {
-  return hasDanger(parse(source, 0, false)[0]);
 }

@@ -84,7 +84,9 @@ function matchesSsoHost(policy, host) {
 
 /** @param {string} hostname @returns {string} */
 function normaliseHost(hostname) {
-  return String(hostname).toLowerCase().replace(/\.+$/, "");
+  // Strip exactly one trailing dot: `github.com.` is the same DNS name, `github.com..` is not.
+  const lower = String(hostname).toLowerCase();
+  return lower.endsWith(".") ? lower.slice(0, -1) : lower;
 }
 
 /** @param {string} host @returns {boolean} */
@@ -295,6 +297,8 @@ function checkAddresses(input) {
 /** @param {GuardPolicy} policy @param {string} host @param {boolean} isMainFrame @returns {string} */
 function checkHost(policy, host, isMainFrame) {
   if (!host) return "host-missing";
+  // normaliseHost already removed one trailing dot; a remaining one means two were present.
+  if (host.endsWith(".")) return "host-invalid";
   if (isIpLiteral(host)) return "host-ip-literal";
   if (isBlockedHostName(host)) return "host-blocked-suffix";
   if (!host.includes(".")) return "host-single-label";

@@ -8,8 +8,9 @@
  *   before any registry exists; a duplicate id, invalid JSON or invalid site aborts the whole
  *   load with a ConfigError naming the file and the reason.
  * - Legacy attribution semantics are reproduced exactly (legacy/remote_vault.mjs): a cookie
- *   domain matches a family after stripping ONE leading dot and lowercasing, the first matching
- *   site wins, and an origin counts only when its protocol is https.
+ *   domain matches a family after stripping ONE leading dot, lowercasing and stripping ONE
+ *   trailing dot (the FQDN spelling), the first matching site wins, and an origin counts only
+ *   when its protocol is https.
  * - Every array/object a method returns is frozen.
  */
 
@@ -39,7 +40,7 @@ import { validateSite } from "./schema.mjs";
  *   family regexes: the `Record<id, RegExp[]>` shape the vault expects (legacy `SITE_FAMILY`).
  * @property {(ids?: string[]) => readonly RegExp[]} ssoHosts Flat frozen list of SSO host regexes.
  * @property {(domain: unknown) => string | null} siteOfCookieDomain Site id a cookie domain
- *   belongs to (one leading dot ignored, lowercased), or null.
+ *   belongs to (one leading dot and one trailing dot ignored, lowercased), or null.
  * @property {(origin: unknown) => string | null} siteOfOrigin Site id of an https origin, or null.
  * @property {(csv?: string) => readonly string[]} parseSiteIds Comma-separated ids -> frozen id
  *   array; undefined -> all ids; unknown/duplicate/empty id -> UsageError listing known ids.
@@ -137,11 +138,21 @@ function sitesOf(byId, ids) {
 
 /** @param {Site[]} ordered @param {unknown} domain @returns {string | null} */
 function cookieSite(ordered, domain) {
-  const h = String(domain ?? "")
-    .replace(/^\./, "")
-    .toLowerCase();
+  const h = normaliseMatchHost(String(domain ?? "").replace(/^\./, ""));
   for (const site of ordered) if (site.family.some((re) => re.test(h))) return site.id;
   return null;
+}
+
+/**
+ * Normalise a hostname for matching against site patterns: lowercase and strip exactly one
+ * trailing dot (the FQDN spelling of the same DNS name). Two trailing dots, or an empty
+ * result, stay as they are and therefore fail every anchored pattern.
+ * @param {unknown} host
+ * @returns {string}
+ */
+export function normaliseMatchHost(host) {
+  const h = String(host ?? "").toLowerCase();
+  return h.endsWith(".") ? h.slice(0, -1) : h;
 }
 
 /** @param {Site[]} ordered @param {unknown} origin @returns {string | null} */

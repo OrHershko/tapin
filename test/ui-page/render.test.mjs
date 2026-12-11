@@ -85,6 +85,53 @@ test("icons are same-document SVG symbols (scan-smiley, check, caret)", () => {
   assert.ok((html.match(/<use href="#i-/g) ?? []).length >= 3);
 });
 
+test("Face ID glyph inherits the primary button's white text colour in every state", () => {
+  const html = page();
+  const cssAsset = assets.get("/assets/page.css");
+  assert.ok(cssAsset);
+  const css = String(cssAsset.body);
+  /** @type {{ selector: string, body: string }[]} */
+  const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
+    selector: m[1].trim(),
+    body: m[2],
+  }));
+  const primary = rules.find((r) => r.selector === ".gate button.pri");
+  assert.ok(primary, "missing .gate button.pri rule");
+  assert.match(primary.body, /(?:^|\s)color:\s*(?:#fff(?:fff)?|white)\b/i);
+
+  const iconTags = html.match(/<svg class="ic"[^>]*>/g) ?? [];
+  assert.ok(iconTags.length >= 3, "expected the icon svgs");
+  for (const tag of iconTags) {
+    for (const decl of tag.match(/\b(?:fill|stroke)\s*=\s*"([^"]*)"/g) ?? []) {
+      assert.match(decl, /=\s*"(?:currentColor|none)"/, `hard-coded icon paint: ${decl}`);
+    }
+  }
+  const icRule = rules
+    .filter((r) => r.selector === ".ic")
+    .map((r) => r.body)
+    .join("\n");
+  const glyphPaint =
+    iconTags.every((t) => /stroke="currentColor"/.test(t)) ||
+    /(?:^|\s)stroke:\s*currentColor\b/.test(icRule);
+  assert.ok(glyphPaint, "icon stroke must be currentColor");
+  const glyphFill =
+    iconTags.every((t) => /fill="currentColor"/.test(t)) ||
+    /(?:^|\s)fill:\s*currentColor\b/.test(icRule);
+  assert.ok(glyphFill, "icon fill must be currentColor too, or the glyph stays black");
+
+  // No state rule may repaint the glyph or the primary label: currentColor keeps them equal.
+  for (const rule of rules) {
+    if (!/\.ic\b|button\.pri\b/.test(rule.selector)) continue;
+    for (const value of rule.body.match(/(?:color|fill|stroke):\s*([^;]+)/g) ?? []) {
+      assert.match(value, /:\s*(?:currentColor|inherit|none|#fff(?:fff)?|white)\b/i, rule.selector);
+    }
+  }
+  const dark = css.match(/@media[^{]*prefers-color-scheme:\s*dark[^{]*\{([\s\S]*?)\n\}/);
+  if (dark) {
+    assert.ok(!/(?:^|[;{])\s*(?:color|fill|stroke)\s*:/.test(dark[1]), "dark mode repaints");
+  }
+});
+
 test("server-supplied values are HTML-escaped (XSS payloads in labels, nonce, doneRedirect)", () => {
   const payload = `"><img src=x onerror=alert(1)><script>alert(2)</script>`;
   const html = page({
