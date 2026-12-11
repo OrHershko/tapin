@@ -66,7 +66,8 @@ test("writeStackFile + readStackFile round trip with 0600 file in a 0700 run dir
   assert.deepEqual(await readStackFile(home, undefined, LIVE_DEPS), record);
   const raw = await readFile(stackFilePath(home), "utf8");
   assert.equal(raw.includes('"token":'), false, "no token value may be stored");
-  assert.ok(raw.includes(record.agentTokenFile));
+  // JSON escapes Windows backslashes, so compare the parsed value, not the raw bytes.
+  assert.equal(JSON.parse(raw).agentTokenFile, record.agentTokenFile);
 });
 
 test("writeStackFile is atomic: no temp file is left behind", async () => {
