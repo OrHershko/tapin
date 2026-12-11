@@ -23,26 +23,29 @@ function lastLine(text) {
 }
 
 /**
- * Read a file once it appears (the Windows tailscale fake is an async cmd.exe child).
+ * Read a file once it appears with the expected content. `echo ... >> file` creates the
+ * file before the write is visible, so an existence check alone can read "".
  *
  * @param {string} file
+ * @param {RegExp} pattern
  * @param {number} [timeoutMs]
  * @returns {Promise<string>}
  */
-async function readEventually(file, timeoutMs = 5000) {
+async function readEventually(file, pattern, timeoutMs = 5000) {
   const { readFile } = await import("node:fs/promises");
   const deadline = Date.now() + timeoutMs;
   /** @type {unknown} */
   let last;
   while (Date.now() < deadline) {
     try {
-      return await readFile(file, "utf8");
+      const text = await readFile(file, "utf8");
+      if (pattern.test(text)) return text;
     } catch (error) {
       last = error;
-      await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw last;
+  throw last ?? new Error(`${file} did not contain ${pattern} in ${timeoutMs} ms`);
 }
 
 /** @param {import("./supervisor-harness.mjs").Harness} h @returns {Promise<void>} */
@@ -197,7 +200,10 @@ test("happy path tailscale-serve: dns in link + uiHosts, serve on/off recorded, 
   assert.match(String(serveSpawn.args[2]), /^http:\/\/127\.0\.0\.1:\d+$/);
   // The Windows batch fixture starts cmd.exe asynchronously, so wait for it to record the
   // mapping before stopping the stack (a stop kills the foreground serve child).
-  const serveLog = await readEventually(path.join(tsState, "serve.log"));
+  const serveLog = await readEventually(
+    path.join(tsState, "serve.log"),
+    /serve --https=8445 http:\/\/127\.0\.0\.1:\d+/,
+  );
   h.sup.signal("SIGTERM");
   const res = await h.result;
   assert.equal(res.code, 0);

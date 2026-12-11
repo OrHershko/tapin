@@ -167,10 +167,11 @@ test("startServe + stop against the FAKE executable records serve and off", asyn
     while (Date.now() < deadline) {
       try {
         serveLog = await readFile(path.join(state, "serve.log"), "utf8");
-        break;
+        if (serveLog.trim() !== "") break;
       } catch {
-        await new Promise((r) => setTimeout(r, 20));
+        // not created yet
       }
+      await new Promise((r) => setTimeout(r, 20));
     }
     await handle.stop();
     const offLog = await readFile(path.join(state, "off.log"), "utf8");
