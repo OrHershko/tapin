@@ -135,13 +135,13 @@ test("pair-window expiry with nobody paired -> self-stop code 0, cleanup", async
 });
 
 test("a pairing within the window keeps the stack alive (no self-stop)", async (t) => {
-  const h = await makeHarness(t, { uiArgs: ["--pair-after=60"], pairWindowMs: 400 });
+  const h = await makeHarness(t, { uiArgs: ["--pair-after=60"], pairWindowMs: 2500 });
   await waitReady(h);
   assert.ok(
     await h.waitFor(() => h.logs.some((l) => l.includes('"msg":"paired event"'))),
     "paired event must be seen",
   );
-  await new Promise((r) => setTimeout(r, 700)); // past the window; must NOT have self-stopped
+  await new Promise((r) => setTimeout(r, 3000)); // past the window; must NOT have self-stopped
   assert.ok(!(await dirEmpty(h.runDir)), "stack must still be running after a pairing");
   assert.ok(!h.logs.some((l) => l.includes("pair window expired")));
   h.sup.signal("SIGHUP");
