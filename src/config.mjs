@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isAbsolutePath, pathFor } from "./config-paths.mjs";
 import { validateRedirect } from "./config-redirect.mjs";
 import { ConfigError } from "./errors.mjs";
 
@@ -288,15 +289,16 @@ export function defaultHome(options = {}) {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const home = options.homedir ?? os.homedir();
+  const p = pathFor(platform);
   const tapinHome = env.TAPIN_HOME || undefined;
-  if (tapinHome !== undefined) return path.resolve(tapinHome);
+  if (tapinHome !== undefined) return p.resolve(tapinHome);
   if (platform === "win32") {
-    const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
-    return path.resolve(path.join(local, "tapin"));
+    const local = env.LOCALAPPDATA || p.join(home, "AppData", "Local");
+    return p.resolve(p.join(local, "tapin"));
   }
   const xdg = env.XDG_STATE_HOME || undefined;
-  if (xdg !== undefined) return path.resolve(path.join(xdg, "tapin"));
-  return path.resolve(path.join(home, ".local", "state", "tapin"));
+  if (xdg !== undefined) return p.resolve(p.join(xdg, "tapin"));
+  return p.resolve(p.join(home, ".local", "state", "tapin"));
 }
 
 /** @param {Flags} flags @returns {Record<string, unknown>} */
@@ -309,11 +311,14 @@ function flagsToLayer(flags) {
   }
   return out;
 }
-/** @param {Record<string, unknown>} layer @param {string} base */
-function absolutizePaths(layer, base) {
+/** @param {Record<string, unknown>} layer @param {string} base @param {path.PlatformPath} p */
+function absolutizePaths(layer, base, p) {
   for (const key of ["home", "sitesDir"]) {
     const value = layer[key];
-    if (typeof value === "string") layer[key] = path.resolve(base, value);
+    if (typeof value !== "string") continue;
+    // An absolute value may belong to either platform's syntax (defaults are host paths);
+    // resolving it with the other platform's path module would mangle it, so keep it.
+    layer[key] = isAbsolutePath(value) ? value : p.resolve(base, value);
   }
 }
 /** @param {LoadConfigOptions} options @returns {{ argv: string[], env: NodeJS.ProcessEnv, platform: string, homedir: string, readFile: (file: string) => string | Buffer, cwd: string, flags: Flags }} */
@@ -347,25 +352,26 @@ function defaultConfig(env, platform, homedir) {
 /** @param {LoadConfigOptions} [options] @returns {Config} */
 export function loadConfig(options = {}) {
   const o = normOptions(options);
+  const p = pathFor(o.platform);
   const explicit = o.flags.config ?? (o.env.TAPIN_CONFIG || undefined);
   const homeBase = o.flags.home ?? (o.env.TAPIN_HOME || undefined) ?? defaultHome(o);
-  const homeForFile = path.resolve(o.cwd, homeBase);
+  const homeForFile = p.resolve(o.cwd, homeBase);
   const filePath =
-    explicit !== undefined ? path.resolve(o.cwd, explicit) : path.join(homeForFile, "config.json");
+    explicit !== undefined ? p.resolve(o.cwd, explicit) : p.join(homeForFile, "config.json");
   const config = defaultConfig(o.env, o.platform, o.homedir);
   const fileLayer = readConfigFile(filePath, explicit !== undefined, o.readFile);
   if (fileLayer !== null) {
-    absolutizePaths(fileLayer, path.dirname(filePath));
+    absolutizePaths(fileLayer, p.dirname(filePath), p);
     mergeInto(config, fileLayer);
   }
   const envLayer = readEnvLayer(o.env);
-  absolutizePaths(envLayer, o.cwd);
+  absolutizePaths(envLayer, o.cwd, p);
   mergeInto(config, envLayer);
   const flagLayer = flagsToLayer(o.flags);
-  absolutizePaths(flagLayer, o.cwd);
+  absolutizePaths(flagLayer, o.cwd, p);
   mergeInto(config, flagLayer);
-  config.home = path.resolve(o.cwd, /** @type {string} */ (config.home));
-  config.sitesDir = path.resolve(o.cwd, /** @type {string} */ (config.sitesDir));
+  // The defaults are host-absolute; a relative value from any layer resolves in `p`'s style.
+  absolutizePaths(config, o.cwd, p);
   return /** @type {Config} */ (deepFreeze(config));
 }
 

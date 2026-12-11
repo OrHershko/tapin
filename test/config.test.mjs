@@ -58,6 +58,8 @@ const same = (got, expected) => {
   if (Array.isArray(expected)) assert.deepEqual(got, expected);
   else assert.equal(got, expected);
 };
+/** @param {string | undefined} platform @returns {typeof path.posix} */
+const pathOf = (platform) => (platform === "win32" ? path.win32 : path.posix);
 /** @param {string} s @param {unknown} p @returns {import("../src/config.mjs").LoadConfigOptions} */
 const src = (s, p) =>
   s === "f"
@@ -85,7 +87,7 @@ table(
   "defaultHome",
   cases.home.map(([n, o, e]) => [
     n,
-    () => assert.equal(defaultHome(o), e === "ABS:rel" ? path.resolve("rel") : e),
+    () => assert.equal(defaultHome(o), e === "ABS:rel" ? pathOf(o.platform).resolve("rel") : e),
   ]),
 );
 
@@ -208,19 +210,22 @@ test("parseFlags empty argv and --flag=value form; --site not in Config", () => 
 });
 
 test("loadConfig uses injected platform and homedir", () => {
-  assert.equal(L({ env: { LOCALAPPDATA: "/la" }, platform: "win32" }).home, "/la/tapin");
+  assert.equal(L({ env: { LOCALAPPDATA: "C:\\la" }, platform: "win32" }).home, "C:\\la\\tapin");
   assert.equal(L({ env: { XDG_STATE_HOME: "/xdg" }, platform: "darwin" }).home, "/xdg/tapin");
 });
 
 test("default <home>/config.json is read from disk when present; missing falls back", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tapin-w2d-"));
-  const empty = loadConfig({ argv: [], env: {}, platform: "linux", homedir: dir, cwd: dir });
+  // The default home layout is platform-specific: use the env var the host platform reads.
+  const env = process.platform === "win32" ? { LOCALAPPDATA: dir } : { XDG_STATE_HOME: dir };
+  const options = { argv: [], env, platform: process.platform, homedir: dir, cwd: dir };
+  const empty = loadConfig(options);
   assert.equal(empty.engine, "camoufox");
-  assert.equal(empty.home, path.join(dir, ".local", "state", "tapin"));
-  const home = path.join(dir, ".local", "state", "tapin");
+  const home = path.join(dir, "tapin");
+  assert.equal(empty.home, home);
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, "config.json"), '{"engine":"chromium","ui":{"port":4321}}');
-  const c = loadConfig({ argv: [], env: {}, platform: "linux", homedir: dir, cwd: dir });
+  const c = loadConfig(options);
   assert.equal(c.engine, "chromium");
   assert.equal(c.ui.port, 4321);
   assert.equal(c.home, home);
@@ -234,7 +239,7 @@ test("relative home/sitesDir in a file resolve against the file dir, never cwd",
   const c = loadConfig({
     argv: ["--config", file],
     env: {},
-    platform: "linux",
+    platform: process.platform,
     homedir: "/h",
     cwd: "/elsewhere",
   });
@@ -253,19 +258,36 @@ test("--config relative path resolves against cwd", () => {
       return '{"engine":"chromium"}';
     },
   });
-  assert.equal(seen, path.join("/work", "rel.json"));
+  assert.equal(seen, path.posix.join("/work", "rel.json"));
   assert.equal(c.engine, "chromium");
 });
 
 test("file errors: missing explicit file, invalid JSON, wrong root type, read error", () => {
-  throwsConfig(() => L({ argv: ["--config", fixture("nope.json")] }), "not found");
+  throwsConfig(
+    () =>
+      L({
+        argv: ["--config", fixture("nope.json")],
+        platform: process.platform,
+      }),
+    "not found",
+  );
   throwsConfig(() => L({ argv: ["--config", "x"], readFile: () => "{ oops" }), "not valid JSON");
   throwsConfig(
-    () => L({ argv: ["--config", fixture("array.json")], readFile: undefined }),
+    () =>
+      L({
+        argv: ["--config", fixture("array.json")],
+        platform: process.platform,
+        readFile: undefined,
+      }),
     "not a JSON object",
   );
   throwsConfig(
-    () => L({ argv: ["--config", fixture("string.json")], readFile: undefined }),
+    () =>
+      L({
+        argv: ["--config", fixture("string.json")],
+        platform: process.platform,
+        readFile: undefined,
+      }),
     "not a JSON object",
   );
   throwsConfig(
@@ -282,12 +304,21 @@ test("file errors: missing explicit file, invalid JSON, wrong root type, read er
 });
 
 test("TAPIN_CONFIG selects the config file", () => {
-  const c = L({ env: { TAPIN_CONFIG: fixture("valid.json") }, readFile: undefined });
+  const c = L({
+    env: { TAPIN_CONFIG: fixture("valid.json") },
+    platform: process.platform,
+    readFile: undefined,
+  });
   assert.equal(c.engine, "chromium");
 });
 
 test("full valid fixture applies every key (file-relative paths vs file dir)", () => {
-  const c = L({ argv: ["--config", fixture("valid.json")], cwd: "/work", readFile: undefined });
+  const c = L({
+    argv: ["--config", fixture("valid.json")],
+    platform: process.platform,
+    cwd: "/work",
+    readFile: undefined,
+  });
   const dir = path.dirname(fixture("valid.json"));
   assert.equal(c.locale, "he-IL");
   assert.equal(c.doneRedirect, "https://example.com/done");

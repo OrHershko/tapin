@@ -733,33 +733,33 @@
       "win32 LAPD",
       {
         "env": {
-          "LOCALAPPDATA": "/la"
+          "LOCALAPPDATA": "C:\\la"
         },
         "platform": "win32",
-        "homedir": "/h"
+        "homedir": "C:\\h"
       },
-      "/la/tapin"
+      "C:\\la\\tapin"
     ],
     [
       "win32 fallback",
       {
         "env": {},
         "platform": "win32",
-        "homedir": "/h"
+        "homedir": "C:\\h"
       },
-      "/h/AppData/Local/tapin"
+      "C:\\h\\AppData\\Local\\tapin"
     ],
     [
       "TAPIN_HOME wins win32",
       {
         "env": {
-          "TAPIN_HOME": "/t",
-          "LOCALAPPDATA": "/la"
+          "TAPIN_HOME": "C:\\t",
+          "LOCALAPPDATA": "C:\\la"
         },
         "platform": "win32",
-        "homedir": "/h"
+        "homedir": "C:\\h"
       },
-      "/t"
+      "C:\\t"
     ],
     [
       "relative TAPIN_HOME",
