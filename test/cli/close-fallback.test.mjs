@@ -25,7 +25,7 @@ const TOKEN = "ab".repeat(24);
 /**
  * @param {import("node:test").TestContext} t
  * @param {{ closeStatus?: number, token?: string }} [opts]
- * @returns {Promise<{ home: string, runDir: string, tokenFile: string, stackFile: string, linkFile: string, port: number }>}
+ * @returns {Promise<{ home: string, runDir: string, tokenFile: string, stackFile: string, linkFile: string, port: number, closed: Promise<void> }>}
  */
 async function makeHomeWithGate(t, opts = {}) {
   const home = await mkdtemp(path.join(os.tmpdir(), "tapin-close-fallback-"));
@@ -37,6 +37,11 @@ async function makeHomeWithGate(t, opts = {}) {
   const linkFile = path.join(runDir, "pair_link.txt");
   await writeFile(tokenFile, `${opts.token ?? TOKEN}\n`, { mode: 0o600 });
   await writeFile(linkFile, "https://example.test/?k=x\n", { mode: 0o600 });
+  /** @type {() => void} */
+  let resolveClosed = () => {};
+  const closed = new Promise((resolve) => {
+    resolveClosed = () => resolve(undefined);
+  });
   const server = http.createServer((req, res) => {
     const match = /^\/([0-9a-f]{24,64})\/(status|close)$/.exec(req.url ?? "");
     if (match === null) {
@@ -51,12 +56,13 @@ async function makeHomeWithGate(t, opts = {}) {
     }
     res.writeHead(opts.closeStatus ?? 500, { "content-type": "application/json" });
     res.end('{"error":"boom"}');
+    resolveClosed();
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const address = server.address();
   assert.ok(address !== null && typeof address === "object");
-  return { home, runDir, tokenFile, stackFile, linkFile, port: address.port };
+  return { home, runDir, tokenFile, stackFile, linkFile, port: address.port, closed };
 }
 
 /**
@@ -248,4 +254,42 @@ test("F1: status warns and still tries when a live stack did not answer the prob
   assert.match(err.join(""), /warning: the stack is running but did not answer the status probe/);
   assert.ok(calls > 0, "the status client still contacted the gate");
   assert.equal(await exists(fixture.stackFile), true, "a slow probe must not remove the files");
+});
+
+test("F1: close still closes a live stack whose status probe failed but whose close route answers", async (t) => {
+  const fixture = await makeHomeWithGate(t, { closeStatus: 200 });
+  await writeRecord(fixture, process.pid, fixture.port);
+  // The probe times out, but the close POST reaches the gate and the supervisor cleans up.
+  const realFetch = globalThis.fetch;
+  /** @type {typeof globalThis.fetch} */
+  const fetch = (url, init) => {
+    if (String(url).endsWith("/status")) {
+      return Promise.reject(new Error("The operation was aborted due to timeout"));
+    }
+    return realFetch(url, init);
+  };
+  void fixture.closed.then(async () => {
+    await rm(fixture.stackFile, { force: true });
+    await rm(fixture.tokenFile, { force: true });
+    await rm(fixture.linkFile, { force: true });
+  });
+  /** @type {string[]} */
+  const out = [];
+  /** @type {string[]} */
+  const err = [];
+
+  const code = await closeRun(["--home", fixture.home], {
+    env: {},
+    io: { stdout: (text) => out.push(text), stderr: (text) => err.push(text) },
+    logger: createLogger({ level: "debug", sink: () => {} }),
+    fetch,
+    probeDeps: { isTapinProcess: () => true, fetch },
+    closeConfirmMs: 5000,
+  });
+
+  assert.equal(code, EXIT.OK, `stderr=${err.join("")}`);
+  assert.match(err.join(""), /warning: the stack is running but did not answer the status probe/);
+  assert.match(out.join(""), /closed\n/);
+  assert.equal(await exists(fixture.stackFile), false);
+  assert.equal(await exists(fixture.tokenFile), false);
 });
