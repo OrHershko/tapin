@@ -31,9 +31,14 @@ test("siteOfCookie / siteOfOrigin with injected families", () => {
   assert.equal(siteOfCookie("login.example.org", FAMILIES), "beta");
   assert.equal(siteOfCookie("WWW.Example.COM", FAMILIES), "alpha");
   assert.equal(siteOfCookie("i.example.net", FAMILIES), "beta");
+  // FQDN spelling: exactly one trailing dot is the same DNS name
+  assert.equal(siteOfCookie("example.com.", FAMILIES), "alpha");
+  assert.equal(siteOfCookie(".Example.COM.", FAMILIES), "alpha");
   for (const domain of [
     "evil-example.com",
     "example.com.evil.test",
+    "example.com..",
+    "example.com.evil.test.",
     "accounts.identity.test",
     "example.org.evil.test",
     "",
@@ -44,6 +49,8 @@ test("siteOfCookie / siteOfOrigin with injected families", () => {
   }
   assert.equal(siteOfOrigin("https://www.example.com", FAMILIES), "alpha");
   assert.equal(siteOfOrigin("https://www.example.com:8443", FAMILIES), "alpha");
+  assert.equal(siteOfOrigin("https://www.example.com./", FAMILIES), "alpha");
+  assert.equal(siteOfOrigin("https://www.example.com../", FAMILIES), null);
   assert.equal(siteOfOrigin("http://www.example.com", FAMILIES), null);
   assert.equal(siteOfOrigin("garbage", FAMILIES), null);
   assert.equal(PROFILE_FILE, "profile.vault");
@@ -235,11 +242,14 @@ test("fpHash: 8 hex, stable, sensitive to identity fields, null when invalid", (
   assert.equal(fpHash(null), null);
 });
 
-test("familyHostOk: leading dot, subdomains, no look-alikes", () => {
+test("familyHostOk: leading/trailing dot, subdomains, no look-alikes", () => {
   const family = [/(^|\.)example\.org$/, /(^|\.)example\.net$/];
   assert.equal(familyHostOk(family, ".example.org"), true);
   assert.equal(familyHostOk(family, "www.example.org"), true);
   assert.equal(familyHostOk(family, "i.example.net"), true);
+  assert.equal(familyHostOk(family, "www.example.org."), true);
+  assert.equal(familyHostOk(family, ".WWW.EXAMPLE.ORG."), true);
+  assert.equal(familyHostOk(family, "www.example.org.."), false);
   assert.equal(familyHostOk(family, "evilexample.org"), false);
   assert.equal(familyHostOk(family, "accounts.identity.test"), false);
   assert.equal(familyHostOk(family, undefined), false);

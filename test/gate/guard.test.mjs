@@ -65,11 +65,30 @@ test("main frame refuses every unselected public host", () => {
   blocked("https://example.com@evil.com/", true, "userinfo");
 });
 
+test("exactly one trailing dot is the same FQDN host; two dots stay invalid", () => {
+  allowed("https://example.com./", true);
+  allowed("https://www.example.com./path", true);
+  blocked("https://example.com../", true, "host-invalid");
+  blocked("https://example.com.../", true, "host-invalid");
+  blocked("https://evil.com./", true, "host-not-allowed");
+  blocked("https://example.com.evil.com./", true, "host-not-allowed");
+});
+
+test("trailing-dot spellings of blocked hosts stay blocked", () => {
+  blocked("https://localhost./", true, "host-blocked-suffix");
+  blocked("https://foo.local./", true, "host-blocked-suffix");
+  blocked("https://127.0.0.1./", true, "host-ip-literal");
+  blocked("https://[::1]./", true, "invalid-url");
+});
+
 test("iframes only have to pass the private-host rule", () => {
   allowed("https://anywhere.example.org/", false);
+  allowed("https://anywhere.example.org./", false);
   allowed("https://cdn.other.test/widget", false);
   blocked("https://127.0.0.1/", false, "host-ip-literal");
   blocked("https://foo.local/", false, "host-blocked-suffix");
+  blocked("https://foo.local./", false, "host-blocked-suffix");
+  blocked("https://foo.local../", false, "host-invalid");
   blocked("https://intranet/", false, "host-single-label");
 });
 
@@ -190,6 +209,14 @@ test("evaluateRequest keeps the private-host rule without the main-frame allowli
   assert.deepEqual(evaluateRequest(policy, { url: "https://other.test/app.js" }), {
     allow: true,
     reason: "ok",
+  });
+  assert.deepEqual(evaluateRequest(policy, { url: "https://other.test./app.js" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateRequest(policy, { url: "https://other.test../app.js" }), {
+    allow: false,
+    reason: "host-invalid",
   });
   assert.deepEqual(evaluateRequest(policy, { url: "http://other.test/app.js" }), {
     allow: true,

@@ -19,6 +19,8 @@
 
 import crypto from "node:crypto";
 
+import { normaliseMatchHost } from "../sites/registry.mjs";
+
 /** On-disk name of the encrypted profile. */
 export const PROFILE_FILE = "profile.vault";
 /** AAD site tag of the profile vault. */
@@ -107,16 +109,15 @@ export function fpHash(fp) {
 }
 
 /**
- * A domain (leading dot ignored) matches when any family regex matches it.
+ * A domain matches when any family regex matches it after the same normalisation the site
+ * registry uses: one leading dot ignored, lowercased, exactly one trailing dot (FQDN) ignored.
  *
  * @param {readonly RegExp[]} family
  * @param {unknown} domain
  * @returns {boolean}
  */
 export function familyHostOk(family, domain) {
-  const host = String(domain || "")
-    .replace(/^\./, "")
-    .toLowerCase();
+  const host = normaliseMatchHost(String(domain || "").replace(/^\./, ""));
   return family.some((regex) => regex.test(host));
 }
 

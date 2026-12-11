@@ -94,7 +94,7 @@ test("familyRegexes() returns the frozen Record<id, RegExp[]> shape the vault ex
   assert.throws(() => r.familyRegexes(["nope"]), UsageError);
 });
 
-test("siteOfCookieDomain: leading dot ignored, lowercased, first family wins, look-alikes rejected", () => {
+test("siteOfCookieDomain: leading dot ignored, one trailing dot ignored, look-alikes rejected", () => {
   const r = reg();
   assert.equal(r.siteOfCookieDomain(".example.com"), "alpha");
   assert.equal(r.siteOfCookieDomain("api.example.com"), "alpha");
@@ -102,10 +102,17 @@ test("siteOfCookieDomain: leading dot ignored, lowercased, first family wins, lo
   assert.equal(r.siteOfCookieDomain("WWW.Example.COM"), "alpha");
   assert.equal(r.siteOfCookieDomain(".beta.test"), "beta");
   assert.equal(r.siteOfCookieDomain("beta.test"), "beta");
+  // FQDN form: `github.com.` is the same DNS name as `github.com`
+  assert.equal(r.siteOfCookieDomain("example.com."), "alpha");
+  assert.equal(r.siteOfCookieDomain(".EXAMPLE.COM."), "alpha");
+  assert.equal(r.siteOfCookieDomain("api.example.com."), "alpha");
   for (const d of [
     "notexample.com",
     "example.com.evil.io",
-    "example.com.",
+    "example.com..", // two trailing dots is not a valid FQDN spelling
+    "example.com.evil.io.",
+    ".",
+    "..",
     "",
     undefined,
     null,
@@ -115,12 +122,22 @@ test("siteOfCookieDomain: leading dot ignored, lowercased, first family wins, lo
   }
 });
 
-test("siteOfOrigin: https origins only, attributed by hostname", () => {
+test("siteOfOrigin: https origins only, attributed by hostname (one trailing dot ignored)", () => {
   const r = reg();
   assert.equal(r.siteOfOrigin("https://api.example.com/x"), "alpha");
   assert.equal(r.siteOfOrigin("https://beta.test"), "beta");
   assert.equal(r.siteOfOrigin("HTTPS://BETA.TEST"), "beta");
-  for (const o of ["http://beta.test", "https://example.com.evil.io", "garbage", "", undefined]) {
+  assert.equal(r.siteOfOrigin("https://beta.test./"), "beta");
+  assert.equal(r.siteOfOrigin("https://api.example.com./x"), "alpha");
+  for (const o of [
+    "http://beta.test",
+    "https://example.com.evil.io",
+    "https://example.com.evil.io.",
+    "https://beta.test../",
+    "garbage",
+    "",
+    undefined,
+  ]) {
     assert.equal(r.siteOfOrigin(o), null, String(o));
   }
 });
