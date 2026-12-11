@@ -71,7 +71,8 @@ iframe navigation:
   `*.trycloudflare.com`, single-label names or known rebinding helpers;
 - every resolved address must be public: RFC1918, loopback, link-local (including the
   metadata address), CGNAT, ULA, link-local IPv6, `::1`, multicast, documentation
-  ranges and IPv4-mapped private addresses are refused;
+  ranges, Teredo (`2001::/32`) and IPv4-mapped/NAT64/6to4 forms with a private embedded
+  address are refused;
 - the main frame may only visit the selected sites' hosts plus their SSO hosts;
   iframes only have to pass the private-host rule.
 

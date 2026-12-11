@@ -52,8 +52,9 @@ const PAC_TEMPLATE = `function FindProxyForURL(url, host) {
     if (/^fe[c-f]/.test(ip)) return DEAD;
     if (/^ff/.test(ip)) return DEAD;
     if (/^2001:db8:/.test(ip)) return DEAD;
-    // NAT64, 6to4 and Teredo embed an IPv4 address; fail closed.
-    if (/^64:ff9b:/.test(ip) || /^2002:/.test(ip) || /^2001:0:/.test(ip)) return DEAD;
+    // NAT64, 6to4 and Teredo embed an IPv4 address; fail closed. Teredo is 2001::/32,
+    // so accept the compressed and the full four-zero spelling of the second hextet.
+    if (/^64:ff9b:/.test(ip) || /^2002:/.test(ip) || /^2001:(?:0{1,4})?:/.test(ip)) return DEAD;
     return DIRECT;
   }
   if (!/^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(ip)) return DEAD;

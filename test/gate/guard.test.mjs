@@ -185,6 +185,12 @@ test("public address sets are accepted, including public IPv4-mapped IPv6", () =
   }
 });
 
+test("isPublicAddress refuses Teredo (2001::/32), matching the PAC", () => {
+  assert.equal(isPublicAddress("2001:0:4136:e378:8000:63bf:3fff:fdd2"), false);
+  assert.equal(isPublicAddress("2001:0000:4136:e378:8000:63bf:3fff:fdd2"), false);
+  assert.equal(isPublicAddress("2001:4860:4860::8888"), true, "public 2001:4860::/32 stays public");
+});
+
 test("isPublicAddress classifies the boundary cases", () => {
   for (const address of ["9.255.255.255", "11.0.0.1", "1.1.1.1", "2606:4700::1"]) {
     assert.equal(isPublicAddress(address), true, address);
