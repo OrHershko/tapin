@@ -5,7 +5,8 @@
  * Invariants this module protects: the value is null or a parseable URL of at most 2048
  * characters; it carries no userinfo (the value may hold a password, so error messages never
  * echo it), no whitespace or control characters (the WHATWG parser would silently trim them),
- * and no executable/browser-internal/non-web scheme.
+ * and no executable, browser-internal or plain-text (`http:`) scheme; the host is required and
+ * must not be loopback (the phone opens this link, so a loopback target is the phone itself).
  */
 
 import { ConfigError } from "./errors.mjs";
@@ -13,7 +14,7 @@ import { ConfigError } from "./errors.mjs";
 /** Schemes that must never be a phone-page Done target (case-insensitive via URL parsing). */
 const DENIED_SCHEMES = new Set(
   (
-    "about blob brave chrome chrome-extension data edge file ftp ftps intent javascript " +
+    "about blob brave chrome chrome-extension data edge file ftp ftps http intent javascript " +
     "mailto moz-extension resource sms tel vbscript view-source ws wss"
   )
     .split(" ")
@@ -26,6 +27,18 @@ const DENIED_SCHEMES = new Set(
 function isBadChar(ch) {
   const cp = ch.codePointAt(0) ?? 0;
   return cp <= 0x20 || (cp >= 0x7f && cp <= 0x9f) || /\s/u.test(ch);
+}
+
+/**
+ * @param {string} hostname WHATWG hostname (brackets kept for IPv6)
+ * @returns {boolean} true for an empty host, localhost, ::1, 0.0.0.0, *.localhost or 127.x
+ */
+function isLoopbackOrEmptyHost(hostname) {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "") return true;
+  return (
+    ["localhost", "::1", "0.0.0.0"].includes(h) || h.endsWith(".localhost") || /^127\./.test(h)
+  );
 }
 
 /**
@@ -59,6 +72,9 @@ export function validateRedirect(value, at) {
   }
   if (DENIED_SCHEMES.has(url.protocol)) {
     throw new ConfigError(`${at}: scheme "${url.protocol.slice(0, -1)}" is not allowed`);
+  }
+  if (isLoopbackOrEmptyHost(url.hostname)) {
+    throw new ConfigError(`${at}: must have a non-loopback host`);
   }
   return value;
 }

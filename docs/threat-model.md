@@ -2,7 +2,7 @@
 
 Method: every mitigation below is backed by a `legacy/<file>:<line>` citation to the
 code that implements it. Claims that appear only in the original author's notes
-(`/home/orh/tapin-work/ref/*.md`, not in this repo) and could **not** be found in the
+(private notes, not in this repo) and could **not** be found in the
 code are explicitly labelled `claimed in author notes, NOT found in code`. Where the
 notes contradict the code, §6 says so. Hard-coded personal values (site hosts, app
 schemes) are referenced by citation only, never copied (PLAN §2.8).

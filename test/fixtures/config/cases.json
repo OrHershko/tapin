@@ -72,33 +72,6 @@
       "https://e.co/d"
     ],
     [
-      "f",
-      "redirect http localhost",
-      {
-        "doneRedirect": "http://localhost:8080/done"
-      },
-      "doneRedirect",
-      "http://localhost:8080/done"
-    ],
-    [
-      "f",
-      "redirect https loopback",
-      {
-        "doneRedirect": "https://localhost:9341/"
-      },
-      "doneRedirect",
-      "https://localhost:9341/"
-    ],
-    [
-      "f",
-      "redirect app scheme without host",
-      {
-        "doneRedirect": "myapp:"
-      },
-      "doneRedirect",
-      "myapp:"
-    ],
-    [
       "e",
       "port 65535",
       {
@@ -560,7 +533,47 @@
     ["a", "bad remote", ["--remote", "ssh"], "none|tailscale-serve"],
     ["a", "bad site id", ["--site", "1bad"], "valid site id"],
     ["a", "bad locale", ["--locale", "EN"], "locale"],
-    ["a", "bad bool", ["--unsafe-credential-access=maybe"], "1|true|0|false"]
+    ["a", "bad bool", ["--unsafe-credential-access=maybe"], "1|true|0|false"],
+    [
+      "f",
+      "redirect http:",
+      {
+        "doneRedirect": "http://example.com/"
+      },
+      "not allowed"
+    ],
+    [
+      "f",
+      "redirect http loopback",
+      {
+        "doneRedirect": "http://127.0.0.1:9340/x"
+      },
+      "not allowed"
+    ],
+    [
+      "f",
+      "redirect https loopback",
+      {
+        "doneRedirect": "https://localhost:9341/"
+      },
+      "non-loopback"
+    ],
+    [
+      "f",
+      "redirect ipv6 loopback",
+      {
+        "doneRedirect": "https://[::1]/"
+      },
+      "non-loopback"
+    ],
+    [
+      "f",
+      "redirect no host",
+      {
+        "doneRedirect": "myapp:"
+      },
+      "non-loopback host"
+    ]
   ],
   "precedence": [
     [

@@ -122,15 +122,22 @@ test("unparseable values are rejected without echoing the value", () => {
   rejected("://", "valid URL");
 });
 
-test("custom app schemes and plain web URLs still work", () => {
+test("custom app schemes and https URLs still work", () => {
   for (const value of [
     "myapp://done",
-    "myapp:done",
     "https://example.com/done",
     "https://example.com:8443/done?a=1",
-    "http://localhost:8080/done",
-    "http://example.com/done",
   ]) {
     assert.equal(withRedirect(value).doneRedirect, value);
   }
+});
+
+test("plain http, loopback and host-less targets stay rejected", () => {
+  rejected("http://example.com/done", "not allowed");
+  rejected("http://localhost:8080/done", "not allowed");
+  rejected("https://localhost:9341/", "non-loopback");
+  rejected("https://127.0.0.1/", "non-loopback");
+  rejected("https://[::1]/", "non-loopback");
+  rejected("https://app.localhost/", "non-loopback");
+  rejected("myapp:done", "non-loopback");
 });
