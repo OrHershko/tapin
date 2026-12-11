@@ -27,8 +27,6 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/;
 const ALLOWED_SENTENCES = [
   "It is not a scraper, a stealth tool, a CAPTCHA solver, a proxy rotator, a multi-tenant service, and it does not bypass detection.",
   "Passkey unlock is tested only with 1Password passkeys in iOS Safari; TOTP + passphrase always works.",
-  // read-only legacy reference doc: the out-of-scope note about the same-machine attacker
-  "read both tokens from the children's environment and call the loopback ports directly, bypassing the UI server entirely;",
 ];
 
 /**
@@ -85,17 +83,10 @@ test("no tracked markdown contains forbidden words or email addresses", () => {
 
 test("the allow-listed sentences live where they are expected", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\s+/g, " ");
-  for (const sentence of ALLOWED_SENTENCES.slice(0, 2)) {
+  for (const sentence of ALLOWED_SENTENCES) {
     assert.ok(
       readme.includes(sentence),
       `README contains the allow-listed sentence: ${sentence.slice(0, 40)}...`,
     );
   }
-  const threatModel = fs
-    .readFileSync(path.join(ROOT, "docs", "threat-model.md"), "utf8")
-    .replace(/\s+/g, " ");
-  assert.ok(
-    threatModel.includes(ALLOWED_SENTENCES[2]),
-    "threat-model.md keeps its legacy sentence",
-  );
 });

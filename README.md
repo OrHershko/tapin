@@ -89,22 +89,22 @@ Register the MCP server so your agent can use it (see [docs/mcp.md](docs/mcp.md)
 
 - Two roles, two tokens: the agent token reaches only the gate on `127.0.0.1:9340`; the phone
   token reaches the UI server, which proxies only the phone routes. See
-  [docs/threat-model.md](docs/threat-model.md#2-actors-and-trust-boundaries).
+  [docs/threat-model.md](docs/threat-model.md#7-roles-and-agent-locking).
 - Until you press Done, every agent route except `status` and `close` answers
   `403 {"error":"locked"}`. See [docs/gate.md](docs/gate.md).
 - The pairing link is one-use by default and valid 15 minutes; the UI checks the `Host` header
   against an allow-list, POSTs require the exact `Origin` + JSON, and the session cookie is
   `HttpOnly; Secure; SameSite=Strict`. See
-  [docs/threat-model.md](docs/threat-model.md#31-pairing-link).
+  [docs/threat-model.md](docs/threat-model.md#5-pairing-link).
 - The vault is AES-256-GCM under a scrypt-derived key; unlock needs TOTP + passphrase or a
   passkey, three wrong attempts start a persistent lockout, and the unlock window is a hard
-  30-minute stop. See [docs/threat-model.md](docs/threat-model.md#36-vault-crypto-legacyremote_vaultmjs).
+  30-minute stop. See [docs/threat-model.md](docs/threat-model.md#9-vault-crypto-and-lockout).
 - The browser guard allows only public HTTPS hosts — no loopback, LAN, IP literals or tunnel
   hosts — and the main frame only to the selected sites' hosts plus their SSO hosts. See
   [docs/engines.md](docs/engines.md#navigation-guard).
 - No telemetry, no accounts, no network calls except to the sites you open. Logs never contain
   tokens, cookies, passphrases or the pairing key. See
-  [docs/threat-model.md](docs/threat-model.md#39-capture-hygiene).
+  [docs/threat-model.md](docs/threat-model.md#11-capture-and-log-hygiene).
 
 ## Configuration
 
