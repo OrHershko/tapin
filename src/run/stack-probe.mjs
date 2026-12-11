@@ -10,15 +10,17 @@
  *   recycled pid plus a stranger HTTP server sees zero requests and never receives the token.
  * - A status probe failure of a LIVE, identity-verified stack is not evidence that the
  *   stack is gone (F1): it returns `live:true, verified:false` and the caller keeps the
- *   files. Only a dead pid or a failed identity check may delete them.
+ *   files. Only a dead pid or a DEFINITIVE identity mismatch may delete them; an unreadable
+ *   identity probe ("unknown") keeps a live stack's files and never sends the token.
  * - Probe failures are returned, never thrown; the caller decides the stale-record cleanup.
  * - Error/reason strings are redacted: the token (and the probe URL) never leaves this module.
  */
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
+
+import { windowsProcessInfo } from "./win32-process.mjs";
 
 /**
  * Default status-probe timeout. The status route reads the page title, so a busy page could
@@ -33,12 +35,23 @@ const STATUS_STATES = new Set(["locked", "unlocked"]);
 const STATUS_AGENTS = new Set(["open", "locked"]);
 
 /**
+ * Tri-state process identity: a boolean is not enough because an unreadable probe is not
+ * evidence that the recorded process is gone. Callers that delete state must treat
+ * "unknown" like a live process (keep the files, refuse to take over the lock).
+ *
+ * @typedef {"match" | "mismatch" | "unknown"} IdentityState
+ * @typedef {{ state: IdentityState, reason?: string }} IdentityResult
+ */
+
+/**
  * @typedef {object} ProbeDeps
  * @property {typeof fetch} [fetch] Injectable fetch.
  * @property {() => number} [now] Injectable clock (reported elapsed time only).
  * @property {number} [timeoutMs] Status-probe timeout (default 2000).
- * @property {(pid: number, pidStart?: string) => boolean} [isTapinProcess] Process identity
- *   check (tests inject; the second argument is the recorded platform start time).
+ * @property {(pid: number, pidStart?: string) => boolean} [isTapinProcess] Legacy boolean
+ *   identity override (tests). False is a definitive mismatch.
+ * @property {(pid: number, pidStart?: string) => IdentityResult} [identityState] Tri-state
+ *   identity override (tests); takes precedence over `isTapinProcess`.
  * @property {(reason: string) => void} [onStale] Called after a stale record was cleaned up.
  * @property {() => void} [beforeStaleRemove] Called after a stale lock was probed and before
  *   it is removed (the review's lock interleave test drives this hook).
@@ -130,28 +143,9 @@ export function looksLikeTapinCmdline(argv) {
   return false;
 }
 
-/**
- * Windows has no portable `/proc`: ask CIM for the command line. `wmic` is removed from
- * current Windows, PowerShell 5.1 is always present. A failed lookup returns null and the
- * caller fails closed (a dead or unverifiable pid is never trusted).
- *
- * @param {number} pid
- * @returns {string | null}
- */
+/** @param {number} pid @returns {string | null} */
 function windowsCmdline(pid) {
-  const result = spawnSync(
-    "powershell.exe",
-    [
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
-    ],
-    { encoding: "utf8", timeout: 5000, windowsHide: true },
-  );
-  if (result.status !== 0 || typeof result.stdout !== "string") return null;
-  return result.stdout.trim() || null;
+  return windowsProcessInfo(pid).cmdline;
 }
 
 /**
@@ -191,20 +185,7 @@ function psStartTime(pid) {
 
 /** @param {number} pid @returns {string | null} Windows CIM `CreationDate`. */
 function windowsStartTime(pid) {
-  const result = spawnSync(
-    "powershell.exe",
-    [
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToUniversalTime().ToString('o')`,
-    ],
-    { encoding: "utf8", timeout: 5000, windowsHide: true },
-  );
-  if (result.status !== 0 || typeof result.stdout !== "string") return null;
-  const value = result.stdout.trim();
-  return value === "" ? null : value;
+  return windowsProcessInfo(pid).start;
 }
 
 /**
@@ -251,24 +232,65 @@ function processCmdline(pid) {
 }
 
 /**
- * Linux: `/proc/<pid>/cmdline`. macOS/BSD: `ps`. Windows: CIM. An unknown platform or an
- * unreadable command line fails closed.
+ * Linux: `/proc/<pid>/cmdline`. macOS/BSD: `ps`. Windows: one cached CIM call.
+ *
+ * The three outcomes are deliberately distinct: "mismatch" is deterministic evidence that
+ * the record is stale (a readable value contradicts it), while "unknown" only says that the
+ * probe could not read the process (PowerShell failed/timed out) and MUST NOT be used to
+ * delete a live stack or take over its lock.
  *
  * @param {number} pid
  * @param {string} [pidStart] Recorded start-time fingerprint; when present it must match.
- * @returns {boolean}
+ * @returns {IdentityResult}
  */
-export function isTapinProcess(pid, pidStart) {
+export function processIdentity(pid, pidStart) {
   if (pidStart !== undefined && pidStart !== "") {
     const actual = processStartTime(pid);
-    if (actual === null || actual !== pidStart) return false;
+    if (actual === null) {
+      return { state: "unknown", reason: "the process start time is unavailable" };
+    }
+    if (actual !== pidStart) {
+      return { state: "mismatch", reason: "the process start time does not match the record" };
+    }
   }
   // In-process harnesses and library callers run the supervisor in this very process; the
   // recorded pid is then a tapin process by construction (the CLI never records its own pid).
-  if (pid === process.pid) return true;
+  if (pid === process.pid) return { state: "match" };
   const cmdline = processCmdline(pid);
-  if (cmdline === null) return false;
-  return looksLikeTapinCmdline([cmdline]);
+  if (cmdline === null) {
+    return { state: "unknown", reason: "the process command line is unavailable" };
+  }
+  return looksLikeTapinCmdline([cmdline])
+    ? { state: "match" }
+    : { state: "mismatch", reason: "the process command line is not a tapin supervisor" };
+}
+
+/**
+ * Boolean compatibility wrapper: true only on a definitive match. Callers that clean up
+ * state must use `processIdentity` so an unverifiable live process is not mistaken for a
+ * stale one.
+ *
+ * @param {number} pid
+ * @param {string} [pidStart]
+ * @returns {boolean}
+ */
+export function isTapinProcess(pid, pidStart) {
+  return processIdentity(pid, pidStart).state === "match";
+}
+
+/**
+ * @param {ProbeDeps} deps
+ * @returns {(pid: number, pidStart?: string) => IdentityResult}
+ */
+function identityFor(deps) {
+  if (deps.identityState !== undefined) return deps.identityState;
+  const injected = deps.isTapinProcess;
+  if (injected !== undefined) {
+    return (pid, pidStart) => ({
+      state: injected(pid, pidStart) ? "match" : "mismatch",
+    });
+  }
+  return processIdentity;
 }
 
 /**
@@ -325,13 +347,23 @@ async function fetchStatus(record, token, deps) {
 export async function probeStack(record, deps = {}) {
   const now = deps.now ?? Date.now;
   const startedAt = now();
-  const identity = deps.isTapinProcess ?? isTapinProcess;
-  if (!identity(record.pid, record.pidStart)) {
+  const identity = identityFor(deps)(record.pid, record.pidStart);
+  if (identity.state === "mismatch") {
     return {
       live: false,
       verified: false,
       reason: `pid ${record.pid} is not a tapin supervisor`,
       elapsedMs: 0,
+    };
+  }
+  if (identity.state === "unknown") {
+    // A live pid whose identity could not be read is not a stale stack (F1): keep its files
+    // and never send the agent token to an address we could not verify.
+    return {
+      live: true,
+      verified: false,
+      reason: `process identity could not be verified: ${identity.reason ?? "probe unavailable"}`,
+      elapsedMs: now() - startedAt,
     };
   }
   let token;
@@ -360,38 +392,4 @@ export async function probeStack(record, deps = {}) {
     ...(status.reason === undefined ? {} : { reason: status.reason }),
     elapsedMs: now() - startedAt,
   };
-}
-
-/**
- * @param {string} runDir
- * @param {string} file
- * @returns {boolean} True when `file` resolves inside `runDir`.
- */
-function isInsideRun(runDir, file) {
-  const relative = path.relative(runDir, path.resolve(file));
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
-}
-
-/**
- * Delete the stale record and the run-dir files it points at. Files outside `<home>/run`
- * (for example an old `--home`-relative token path) are never touched.
- *
- * @param {string} home
- * @param {import("./stack-file.mjs").StackFile} record
- * @param {string} stackPath
- * @returns {Promise<void>}
- */
-export async function removeStaleRunFiles(home, record, stackPath) {
-  const runDir = path.resolve(home, "run");
-  const candidates = new Set([
-    path.resolve(stackPath),
-    path.join(runDir, "agent.token"),
-    path.join(runDir, "pair_link.txt"),
-  ]);
-  if (typeof record.agentTokenFile === "string")
-    candidates.add(path.resolve(record.agentTokenFile));
-  for (const file of candidates) {
-    if (!isInsideRun(runDir, file)) continue;
-    await rm(file, { force: true });
-  }
 }

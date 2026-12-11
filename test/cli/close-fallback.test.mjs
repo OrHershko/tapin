@@ -139,6 +139,20 @@ async function waitDead(pid, ms) {
   return !isPidAlive(pid);
 }
 
+/**
+ * @param {string} file
+ * @param {number} ms
+ * @returns {Promise<boolean>}
+ */
+async function waitGone(file, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (!(await exists(file))) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return !(await exists(file));
+}
+
 test("F1(d): close on a stack whose HTTP close fails SIGTERMs the supervisor, removes the files and exits 0", async (t) => {
   const fixture = await makeHomeWithGate(t, { closeStatus: 500 });
   const stub = await startStub(t, [fixture.stackFile, fixture.tokenFile, fixture.linkFile]);
@@ -198,7 +212,7 @@ test("F1(e): close when the signal path itself fails exits 1 with the reason and
   assert.ok(!out.join("").includes("closed"), "no success line on failure");
 });
 
-test("F1: close escalates SIGTERM to SIGKILL after the bound and still confirms the record", async (t) => {
+test("F1: close stops a supervisor that ignores SIGTERM and still confirms the record", async (t) => {
   const fixture = await makeHomeWithGate(t, { closeStatus: 500 });
   const stub = await startStub(t, [], { ignoreSigterm: true });
   assert.ok(stub.pid !== undefined);
@@ -224,9 +238,22 @@ test("F1: close escalates SIGTERM to SIGKILL after the bound and still confirms 
     closeConfirmMs: 5000,
   });
 
+  const output = out.join("");
   assert.equal(code, EXIT.OK, `stderr=${err.join("")}`);
-  assert.match(out.join(""), /sent SIGTERM to pid \d+/);
-  assert.match(out.join(""), /sent SIGKILL to pid \d+/);
+  assert.match(output, /sent SIGTERM to pid \d+/);
+  if (process.platform === "win32") {
+    // Windows has no POSIX signals: process.kill(pid, "SIGTERM") terminates the process, so
+    // there is nothing left to escalate to. The guarantee is that the supervisor is gone,
+    // the record is confirmed removed, close exits 0 and the message names the signal that
+    // was actually sent (SIGTERM).
+    assert.doesNotMatch(output, /sent SIGKILL to pid \d+/);
+  } else {
+    assert.match(output, /sent SIGKILL to pid \d+/);
+  }
+  assert.match(output, /closed\n/);
+  assert.equal(await exists(fixture.stackFile), false, "the stack record must be gone");
+  assert.equal(await waitGone(fixture.tokenFile, 3000), true, "the agent token must be gone");
+  assert.equal(await waitGone(fixture.linkFile, 3000), true, "the pair link must be gone");
   assert.equal(await waitDead(/** @type {number} */ (stub.pid), 3000), true);
 });
 
