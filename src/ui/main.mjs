@@ -84,6 +84,29 @@ let stopReason = "";
 /** @type {import("./index.mjs").UiHandle | null} */
 let handle = null;
 
+// The supervisor's death (SIGKILL) closes the read end of our stdout pipe; the next write fails
+// with EPIPE. Mark the stream dead instead of throwing, so the exit path cannot re-enter itself
+// and the documented clean exit code survives. (Same rule as src/gate/main.mjs.)
+let stdoutDead = false;
+process.stdout.on("error", () => {
+  stdoutDead = true;
+});
+
+/**
+ * Best-effort JSON event on stdout: a dead pipe is not an error.
+ *
+ * @param {Record<string, unknown>} event
+ * @returns {void}
+ */
+function emit(event) {
+  if (stdoutDead) return;
+  try {
+    process.stdout.write(`${JSON.stringify(event)}\n`);
+  } catch {
+    stdoutDead = true;
+  }
+}
+
 /**
  * @param {string} reason
  * @returns {Promise<void>}
@@ -136,10 +159,10 @@ if (boot !== null) {
     handle = await startUi(boot, {
       // The supervisor's pair-window watch reads this line (PLAN §5.7 addition, I7).
       onPaired(count) {
-        process.stdout.write(`${JSON.stringify({ event: "paired", count })}\n`);
+        emit({ event: "paired", count });
       },
       onClose(reason) {
-        process.stdout.write(`${JSON.stringify({ event: "stopped", reason })}\n`);
+        emit({ event: "stopped", reason });
         process.exitCode = reason === "lockout" ? 1 : 0;
         process.stdin.destroy();
       },
@@ -156,7 +179,7 @@ if (handle !== null) {
     // EOF/signal arrived during startup: close what just came up, then exit cleanly.
     await handle.close(stopReason || "supervisor-gone");
   } else {
-    process.stdout.write(`${JSON.stringify({ event: "ready", port: handle.port })}\n`);
+    emit({ event: "ready", port: handle.port });
     process.stdin.resume();
   }
 }
