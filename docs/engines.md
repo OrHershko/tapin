@@ -75,6 +75,14 @@ iframe navigation:
 - the main frame may only visit the selected sites' hosts plus their SSO hosts;
   iframes only have to pass the private-host rule.
 
+Site-file patterns (`hosts`, `family`, `ssoHosts`) are compiled once by
+`src/sites/schema.mjs`. They must be anchored (`^`/`$`), at most 200 characters, and may
+not match `localhost` or an IP literal. Lookahead/lookbehind and backreferences are
+rejected in the source text (escaped characters and character classes are skipped, so a
+literal `\(?=` or `[(?=]` is fine). Each compiled pattern is also run inside `node:vm`
+with a 50 ms timeout against a fixed set of 253-character adversarial hostnames; a
+pattern that does not finish is rejected as catastrophic-backtracking-prone.
+
 `evaluateRequest` applies the same host rules to subresources, but permits plain HTTP
 subresources (public hosts only) and `data:`/`blob:` URLs, matching the legacy guard.
 The main-frame allowlist is not applied to subresources, because sites legitimately
