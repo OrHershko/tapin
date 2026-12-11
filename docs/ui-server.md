@@ -90,7 +90,9 @@ The phone client opens the value after Done; `/finish` re-checks it before redir
 5. **Body**: at most 4096 bytes, enforced for both declared `Content-Length` and chunked
    bodies. Over-limit: `413`.
 6. **Connection bounds**: `maxHeaderSize` 16 KiB, `maxHeadersCount` 100,
-   `headersTimeout` 10 s, `requestTimeout` 20 s, `keepAliveTimeout` 5 s.
+   `headersTimeout` 10 s, `requestTimeout` 20 s, `keepAliveTimeout` 5 s,
+   `server.setTimeout(30 s)` for sockets that never finish their first request (on Node 24 the
+   header/request timeouts alone do not reap them), and `maxConnections` 64.
 
 Every response — page, JSON, proxied frame, redirect, 404, 421, 500 — is written through
 `security-headers.mjs`, so these headers are always present:

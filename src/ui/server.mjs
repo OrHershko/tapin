@@ -29,6 +29,13 @@ export const MAX_HEADER_BYTES = 16 * 1024;
 export const HEADERS_TIMEOUT_MS = 10000;
 export const REQUEST_TIMEOUT_MS = 20000;
 export const KEEP_ALIVE_TIMEOUT_MS = 5000;
+/**
+ * Idle-socket reaper. On Node 24 `headersTimeout`/`requestTimeout` do not close a connection
+ * whose first request never completes; `server.setTimeout` is the reliable knob. Bounded
+ * `maxConnections` caps how many sockets one process can park at once.
+ */
+export const SOCKET_TIMEOUT_MS = 30000;
+export const MAX_CONNECTIONS = 64;
 
 export { MAX_BODY_BYTES } from "./http-helpers.mjs";
 export {
@@ -64,6 +71,7 @@ const ENCODED_SEPARATOR = /%2f|%5c|%00/i;
  * @property {(count: number) => void} [onPaired] Called after each successful pairing.
  * @property {import("../logger.mjs").Logger} logger
  * @property {() => number} listenPort
+ * @property {{ socketTimeoutMs?: number, maxConnections?: number }} [limits] Test overrides.
  */
 
 /**
@@ -106,13 +114,16 @@ function parseTarget(req, res) {
  * Apply the connection bounds to a server (kept separate so tests can assert them).
  *
  * @param {import("node:http").Server} server
+ * @param {{ socketTimeoutMs?: number, maxConnections?: number }} [limits] Test overrides.
  * @returns {import("node:http").Server}
  */
-export function configureLimits(server) {
+export function configureLimits(server, limits = {}) {
   server.maxHeadersCount = MAX_HEADERS;
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
+  server.setTimeout(limits.socketTimeoutMs ?? SOCKET_TIMEOUT_MS);
+  server.maxConnections = limits.maxConnections ?? MAX_CONNECTIONS;
   return server;
 }
 
@@ -152,5 +163,6 @@ export function createUiServer(options) {
     http.createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (req, res) => {
       void handle(req, res);
     }),
+    options.limits,
   );
 }
