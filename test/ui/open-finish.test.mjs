@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as realPage from "../../src/ui/page/index.mjs";
 import { get, json, pair, post, request, startTestUi } from "./helpers.mjs";
 
 test("/open: reports only open/until, without a cookie", async (t) => {
@@ -82,6 +83,20 @@ test("/finish: a dangerous configured redirect falls back to the neutral page", 
   const response = await get(fx.port, cookie, "finish");
   assert.equal(response.status, 200);
   assert.match(response.body, /close this window/i);
+});
+
+test("/: an unsafe doneRedirect never reaches the served page (defence in depth)", async (t) => {
+  // The config object bypasses loadConfig on purpose: the page must not rely on it.
+  const fx = await startTestUi({
+    config: { doneRedirect: "javascript:alert(1)" },
+    page: realPage,
+  });
+  t.after(() => fx.close());
+  const cookie = await pair(fx.port);
+  const response = await get(fx.port, cookie, "");
+  assert.equal(response.status, 200);
+  assert.equal(response.body.toLowerCase().includes("javascript:"), false);
+  assert.equal(response.body.includes("data-done-redirect"), false);
 });
 
 test("/finish: requires a session", async (t) => {

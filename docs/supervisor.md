@@ -130,8 +130,11 @@ implemented. v0.1 defines it as a **UI-child stdout event**: the UI child emits
 supervisor marks the stack paired when `count > 0`; if the count is still 0 when
 `now - startedAt >= ui.pairWindowMin * 60000`, it stops everything (exit 0, reason
 "pair window expired with no pairing"). This event is an addition to the §5.7 child stdout
-protocol and is implemented by the UI task; the supervisor side is tested with fake children
-(`test/fixtures/children/ui-fake.mjs`, `--pair-after=MS`).
+protocol. The real UI child (`src/ui/main.mjs`) emits it after every successful pairing through
+an injected `onPaired(count)` dependency (library code never prints); the supervisor side is
+tested both with fake children (`test/fixtures/children/ui-fake.mjs`, `--pair-after=MS`) and with
+the real `src/ui/main.mjs` against a stub gate
+(`test/run/supervisor-failures.test.mjs`, "the REAL ui child emits paired ...").
 
 ## Tests
 
@@ -141,7 +144,8 @@ protocol and is implemented by the UI task; the supervisor side is tested with f
   children (`test/fixtures/children/{gate,ui}-fake.mjs`): happy path (mode none and
   tailscale-serve), gate/ui death, ready timeout, invalid boot, stderr-tail redaction,
   probe failure, dns failure, double signal coalescing, pair-window expiry, pairing keeps the
-  stack alive, stale files replaced, live-stack refusal, READY exactly once, secrets never in
+  stack alive, one real-`src/ui/main.mjs` stack (stub gate) whose pairing keeps a 1.5 s window
+  alive, stale files replaced, live-stack refusal, READY exactly once, secrets never in
   argv/env/logs, boot = one stdin line, run dir empty after every exit path.
 - `test/cli/start.test.mjs`, `sites-config.test.mjs`, `config-wiring.test.mjs` — CLI wiring:
   `start`/`sites`/`config` plus every pre-existing command now load the real `loadConfig`

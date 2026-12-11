@@ -24,14 +24,16 @@ The supervisor spawns `src/ui/main.mjs` and writes one JSON line to stdin (PLAN 
 ```
 
 `boot.mjs` rejects unknown keys, malformed tokens, relative vault paths and invalid host
-specs. stdout carries JSON events only: `{"event":"ready","port":n}` once listening and
-`{"event":"stopped","reason":"..."}` before exit. stdin EOF means the supervisor died and
-closes the server. Exit codes: `0` clean, `2` invalid boot message, `1` runtime failure or a
+specs. stdout carries JSON events only: `{"event":"ready","port":n}` once listening,
+`{"event":"paired","count":n}` after every successful pairing (the supervisor's pair-window
+watch) and `{"event":"stopped","reason":"..."}` before exit. stdin EOF means the supervisor died
+and closes the server. Exit codes: `0` clean, `2` invalid boot message, `1` runtime failure or a
 lockout burn (so the supervisor tears the whole stack down).
 
 `startUi(boot, deps)` is the library entry point. `deps` accepts `logger`, `now`, `rng`,
-`sleep`, `fetch`, `page` (tests inject a fake page module), `port` (`0` = ephemeral, tests)
-and `onClose`. It returns `{port, close(reason), getState()}`. `getState()` includes
+`sleep`, `fetch`, `page` (tests inject a fake page module), `port` (`0` = ephemeral, tests),
+`onClose` and `onPaired(count)` (the entry point turns it into the stdout event; the library
+never prints). It returns `{port, close(reason), getState()}`. `getState()` includes
 `pairedCount`, `pairingClosed`, `windowExpiresAt`, `burned`, `sessionActive`, `closed`,
 `reason` and `port`.
 
@@ -88,7 +90,9 @@ The phone client opens the value after Done; `/finish` re-checks it before redir
 5. **Body**: at most 4096 bytes, enforced for both declared `Content-Length` and chunked
    bodies. Over-limit: `413`.
 6. **Connection bounds**: `maxHeaderSize` 16 KiB, `maxHeadersCount` 100,
-   `headersTimeout` 10 s, `requestTimeout` 20 s, `keepAliveTimeout` 5 s.
+   `headersTimeout` 10 s, `requestTimeout` 20 s, `keepAliveTimeout` 5 s,
+   `server.setTimeout(30 s)` for sockets that never finish their first request (on Node 24 the
+   header/request timeouts alone do not reap them), and `maxConnections` 64.
 
 Every response — page, JSON, proxied frame, redirect, 404, 421, 500 — is written through
 `security-headers.mjs`, so these headers are always present:
@@ -138,8 +142,8 @@ sequenceDiagram
   P->>U: GET / (cookie)
   U-->>P: 200 phone page + CSP/nosniff/no-referrer/no-store
   P->>U: POST /unlock {code, passphrase, sites} (Origin + application/json)
-  U->>U: lockout -> shapes -> open totp.enc -> verify TOTP -> persist counter -> pad
-  U->>G: POST /<phoneToken>/unlock {passphrase, sites}
+  U->>U: lockout -> shapes -> open totp.enc -> verify TOTP -> persist counter -> derive vault key -> pad
+  U->>G: POST /<phoneToken>/unlock-vaultkey {vaultKey: base64, sites}
   G-->>U: 200
   U-->>P: 200 {ok:1}; pairingClosed = true
 ```
@@ -168,8 +172,10 @@ file back. Store errors answer `500 {"error":"store"}`.
 
 Order is fixed: lockout check → shape check → decrypt `totp.enc` with the passphrase →
 `verifyTotp` (current step ±1, replay guard against the persisted `lastCounter`) → persist
-the new counter atomically **before** forwarding → `POST /<phoneToken>/unlock
-{passphrase, sites}`. A wrong passphrase is indistinguishable from a wrong code: one
+the new counter atomically **before** forwarding → decrypt `profile.vault` with the
+passphrase to obtain the 32-byte vault key → `POST /<phoneToken>/unlock-vaultkey
+{vaultKey: base64, sites}`; the key buffer is zero-filled in a `finally`. The raw passphrase
+never leaves the UI process. A wrong passphrase is indistinguishable from a wrong code: one
 failure, the same `403 {"error":"no"}`, the same padding. Every local answer (success and
 failure) is padded to 2500 ms from request start using the injected clock and `sleep`, so
 tests do not wait in real time.

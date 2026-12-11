@@ -134,6 +134,10 @@ process.stdin.resume();
 if (boot !== null) {
   try {
     handle = await startUi(boot, {
+      // The supervisor's pair-window watch reads this line (PLAN §5.7 addition, I7).
+      onPaired(count) {
+        process.stdout.write(`${JSON.stringify({ event: "paired", count })}\n`);
+      },
       onClose(reason) {
         process.stdout.write(`${JSON.stringify({ event: "stopped", reason })}\n`);
         process.exitCode = reason === "lockout" ? 1 : 0;

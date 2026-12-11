@@ -12,6 +12,8 @@
  *   caller-supplied name can never escape the vault directory.
  * - `fsync` runs before rename; the directory entry is flushed best-effort (unsupported errors on
  *   some platforms are ignored, all other errors propagate).
+ * - The temp path is unlinked and re-created with O_EXCL, so a planted or racing symlink at
+ *   `<file>.tmp` can never redirect the write outside the vault.
  */
 
 import { spawnSync } from "node:child_process";
@@ -98,7 +100,14 @@ export function writeFileAtomic(file, buf, options = {}) {
  * @returns {void}
  */
 function writeAndSync(tmp, buf) {
-  const fd = fs.openSync(tmp, "w", FILE_MODE);
+  // Remove a pre-existing temp path first and then open with O_EXCL: a planted or racing
+  // symlink at `<file>.tmp` is unlinked (or fails the write loudly) instead of being followed.
+  try {
+    fs.unlinkSync(tmp);
+  } catch (err) {
+    if (errorCode(err) !== "ENOENT") throw err;
+  }
+  const fd = fs.openSync(tmp, "wx", FILE_MODE);
   try {
     fs.writeFileSync(fd, buf);
     fs.fchmodSync(fd, FILE_MODE);

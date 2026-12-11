@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { makeBoot, realSleep, request, startStubGate, tempVaultDir } from "./helpers.mjs";
+import { PAIR_KEY, makeBoot, realSleep, request, startStubGate, tempVaultDir } from "./helpers.mjs";
 
 const MAIN = fileURLToPath(new URL("../../src/ui/main.mjs", import.meta.url));
 
@@ -97,6 +97,30 @@ test("main: boot line -> ready, /open works, stdin EOF -> stopped + exit 0", asy
   const stderr = jsonLines(io.err());
   assert.ok(stderr.length >= 1);
   for (const line of stderr) assert.equal(line.level !== undefined, true);
+});
+
+test("main: a pairing prints the paired event on stdout", async (t) => {
+  const gate = await startStubGate();
+  const dir = tempVaultDir();
+  const child = spawnMain();
+  const io = capture(child);
+  t.after(() => {
+    child.kill();
+    return gate.close().then(() => fs.rmSync(dir, { recursive: true, force: true }));
+  });
+  child.stdin?.write(`${JSON.stringify(makeBoot({ gatePort: gate.port, vaultDir: dir }))}\n`);
+  await waitFor(() => io.out().includes("\n"));
+  const ready = jsonLines(io.out()).find((event) => event.event === "ready");
+  assert.ok(ready);
+  const port = /** @type {number} */ (ready.port);
+  const response = await request(port, `/?k=${PAIR_KEY}`);
+  assert.equal(response.status, 302);
+  await waitFor(() => jsonLines(io.out()).some((event) => event.event === "paired"));
+  const paired = jsonLines(io.out()).find((event) => event.event === "paired");
+  assert.deepEqual(paired, { event: "paired", count: 1 });
+  assert.equal(gate.requests.filter((r) => r.route === "pair").length, 1);
+  child.stdin?.end();
+  assert.equal((await waitExit(child)).code, 0);
 });
 
 test("main: the configured ui.port is used when non-zero", async (t) => {

@@ -21,9 +21,12 @@ import {
   handlePasskeyRemove,
   handlePasskeyUnlock,
 } from "./passkey-routes.mjs";
+import { safeRedirect } from "./redirect.mjs";
 import { jsonOut, send, textOut } from "./security-headers.mjs";
 import { sessionCookie } from "./session.mjs";
 import { handleUnlock } from "./vault-gate.mjs";
+
+export { safeRedirect } from "./redirect.mjs";
 
 /** Routes proxied to the gate with the phone token. */
 export const PROXY_GET_ROUTES = Object.freeze(["frame", "status"]);
@@ -63,30 +66,6 @@ const FINISH_HTML =
   '<meta name="viewport" content="width=device-width,initial-scale=1">' +
   "<title>Done</title></head><body><p>You can close this window.</p></body></html>";
 
-/** Protocols that must never be used as a `doneRedirect` target. */
-const FORBIDDEN_SCHEMES = new Set([
-  "javascript:",
-  "data:",
-  "file:",
-  "http:",
-  "blob:",
-  "vbscript:",
-  "about:",
-  "chrome:",
-  "chrome-extension:",
-  "edge:",
-  "brave:",
-  "view-source:",
-  "ftp:",
-  "ftps:",
-  "ws:",
-  "wss:",
-  "mailto:",
-  "tel:",
-  "sms:",
-  "intent:",
-]);
-
 /**
  * @typedef {object} RouterOptions
  * @property {import("./boot.mjs").UiBoot} boot
@@ -96,25 +75,9 @@ const FORBIDDEN_SCHEMES = new Set([
  * @property {import("./proxy.mjs").GateClient} gate
  * @property {() => Promise<import("./server.mjs").PageModule>} page
  * @property {(size: number) => Buffer} rng
+ * @property {(count: number) => void} [onPaired] Called after each successful pairing.
  * @property {import("../logger.mjs").Logger} logger
  */
-
-/**
- * @param {unknown} value
- * @returns {string | null}
- */
-export function safeRedirect(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 2048) return null;
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (url.username !== "" || url.password !== "") return null;
-  if (FORBIDDEN_SCHEMES.has(url.protocol.toLowerCase())) return null;
-  return value;
-}
 
 /**
  * @param {RouterOptions} opts
@@ -190,7 +153,9 @@ async function pair(opts, req, res, candidate) {
     return deny(res, 403, "pair link expired or already used");
   }
   const value = opts.pairing.commit();
-  opts.logger.info("paired", { pairedCount: opts.pairing.getState().pairedCount });
+  const pairedCount = opts.pairing.getState().pairedCount;
+  if (opts.onPaired) opts.onPaired(pairedCount);
+  opts.logger.info("paired", { pairedCount });
   send(res, 302, { location: "/", "set-cookie": sessionCookie(value) }, "");
 }
 

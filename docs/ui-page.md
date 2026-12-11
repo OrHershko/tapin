@@ -15,7 +15,9 @@ const html = renderPage({ locale, siteLabels, doneRedirect, nonce }); // full HT
 - `renderPage({ locale, siteLabels, doneRedirect, nonce }) -> string` — deterministic full
   HTML document. `locale` resolves `he*` to Hebrew (`dir="rtl"`), everything else falls
   back to `en`. `siteLabels` maps site ids to visible labels and is HTML-escaped.
-  `doneRedirect` (optional) is embedded escaped and opened by the client after Done.
+  `doneRedirect` (optional) is re-validated with the server's `safeRedirect` allow-list at
+  render time, embedded escaped and opened by the client after Done; an unsafe value is omitted
+  from the document entirely.
   `nonce` is embedded escaped; it is the only per-request variation in the output.
 - `assets` — the two static files, read once at module load:
   `/assets/page.js` (`text/javascript; charset=utf-8`) and `/assets/page.css`

@@ -2,7 +2,7 @@
  * Loopback client for the gate (the UI never accepts a caller-supplied upstream URL).
  *
  * Purpose: forward exactly the phone allow-list plus the vault-gate calls the UI performs itself
- * (`pair`, `unlock`, `unlock-vaultkey`, `status`).
+ * (`pair`, `unlock-vaultkey`, `status`).
  *
  * Invariants this module protects (PLAN §4/I1, I5, I9):
  * - The upstream is always `127.0.0.1:<gatePort>` and the path is built from the phone token and
@@ -36,7 +36,6 @@ export const MAX_UPSTREAM_BODY = 8 * 1024 * 1024;
  * @typedef {object} GateClient
  * @property {() => Promise<boolean>} pair Re-lock the gate's agent routes for a new pairing.
  * @property {() => Promise<Record<string, unknown> | null>} status Gate status JSON, or null.
- * @property {(passphrase: string, sites: string[]) => Promise<boolean>} unlock Forward the passphrase unlock.
  * @property {(vaultKey: Buffer, sites: string[]) => Promise<boolean>} forwardVaultKey Forward the unwrapped key.
  * @property {(route: string, timeoutMs?: number) => Promise<GateResponse>} get Proxy one GET route.
  * @property {(route: string, body: string) => Promise<GateResponse>} post Proxy one POST route.
@@ -142,16 +141,6 @@ export function createGateClient(options) {
         client.logger.debug("gate status unavailable", { code: errorCode(err) });
         return null;
       }
-    },
-    async unlock(passphrase, sites) {
-      const response = await gateRequest(
-        client,
-        "unlock",
-        "POST",
-        JSON.stringify({ passphrase, sites }),
-        60000,
-      );
-      return response.status === 200;
     },
     async forwardVaultKey(vaultKey, sites) {
       const response = await gateRequest(
