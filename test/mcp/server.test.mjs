@@ -232,6 +232,41 @@ test("tools/call argument validation -> -32602 with data.errors; unknown tool ->
   assert.ok(JSON.stringify(click.error.data).includes("selector or text"));
 });
 
+test("tools/call rejects prototype-named arguments and an over-long id", async (t) => {
+  const agent = createFakeAgent();
+  await agent.listen();
+  t.after(() => agent.close());
+  const { home } = await setupStack(agent);
+  const h = harness(createStackContext({ home, logger, probeDeps: PROBE_DEPS }));
+  t.after(() => h.input.end());
+
+  const prototypeArgs = JSON.parse(
+    '{"url":"https://x.test","__proto__":{"polluted":1},"constructor":1,"hasOwnProperty":1}',
+  );
+  h.send({
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/call",
+    params: { name: "tapin_navigate", arguments: prototypeArgs },
+  });
+  const proto = await waitFor(h.lines, (l) => l.id === 5);
+  assert.equal(proto.error.code, -32602);
+  /** @type {string[]} */
+  const protoErrors = proto.error.data.errors;
+  assert.ok(protoErrors.some((e) => e.includes('unknown property "__proto__"')));
+  assert.ok(protoErrors.some((e) => e.includes('unknown property "constructor"')));
+  assert.ok(protoErrors.some((e) => e.includes('unknown property "hasOwnProperty"')));
+
+  h.send({
+    jsonrpc: "2.0",
+    id: "z".repeat(300),
+    method: "tools/call",
+    params: { name: "tapin_status", arguments: {} },
+  });
+  const longId = await waitFor(h.lines, (l) => l.error?.code === -32600);
+  assert.equal(longId.id, null);
+});
+
 test("protocol errors: malformed JSON -> -32700, unknown method -> -32601; stdin close resolves", async (t) => {
   const agent = createFakeAgent();
   await agent.listen();

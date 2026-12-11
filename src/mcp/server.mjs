@@ -164,18 +164,22 @@ async function onToolsCall(params, context) {
  * @returns {{ requestHandlers: Record<string, (params: unknown) => unknown>, notificationHandlers: Record<string, (params: unknown) => void> }}
  */
 export function createMcpHandlers({ context, logger, serverInfo }) {
+  /** @type {Record<string, (params: unknown) => unknown>} */
+  const handlers = {
+    initialize: (params) => onInitialize(params, serverInfo),
+    ping: () => ({}),
+    "tools/list": () => ({ tools: listTools() }),
+    "tools/call": (params) => onToolsCall(params, context),
+  };
+  /** @type {Record<string, (params: unknown) => void>} */
+  const notifications = {
+    "notifications/initialized": () => {
+      logger.debug("client initialized");
+    },
+  };
   return {
-    requestHandlers: {
-      initialize: (params) => onInitialize(params, serverInfo),
-      ping: () => ({}),
-      "tools/list": () => ({ tools: listTools() }),
-      "tools/call": (params) => onToolsCall(params, context),
-    },
-    notificationHandlers: {
-      "notifications/initialized": () => {
-        logger.debug("client initialized");
-      },
-    },
+    requestHandlers: Object.assign(Object.create(null), handlers),
+    notificationHandlers: Object.assign(Object.create(null), notifications),
   };
 }
 

@@ -143,6 +143,47 @@ const TOOL_SCHEMA = {
   additionalProperties: false,
 };
 
+test("prototype-named methods are unknown methods (-32601), never inherited handlers", async () => {
+  const handle = dispatcher();
+  for (const method of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+    const res = await handle(JSON.stringify({ jsonrpc: "2.0", id: method, method }));
+    assert.equal(res?.error?.code, METHOD_NOT_FOUND, method);
+    assert.equal(res?.result, undefined, `${method} must not answer a result`);
+  }
+});
+
+test("additionalProperties:false rejects prototype-named own keys", () => {
+  for (const key of ["__proto__", "constructor", "hasOwnProperty", "toString"]) {
+    const args = JSON.parse(`{"url":"https://x.test","event":"done","${key}":1}`);
+    const errors = validateArgs(TOOL_SCHEMA, args);
+    assert.ok(has(errors, `unknown property "${key}"`), `${key}: ${errors.join(" | ")}`);
+  }
+  const absent = JSON.parse("{}");
+  const missing = validateArgs(
+    { type: "object", properties: { constructor: { type: "number" } }, required: ["constructor"] },
+    absent,
+  );
+  assert.ok(has(missing, 'missing required property "constructor"'), missing.join(" | "));
+});
+
+test("ids must be a string or number of at most 256 characters (-32600)", async () => {
+  const handle = dispatcher();
+  const long = await handle(
+    JSON.stringify({ jsonrpc: "2.0", id: "x".repeat(300), method: "echo" }),
+  );
+  assert.equal(long?.error?.code, INVALID_REQUEST);
+  assert.equal(long?.id, null);
+  const objectId = await handle(JSON.stringify({ jsonrpc: "2.0", id: { a: 1 }, method: "echo" }));
+  assert.equal(objectId?.error?.code, INVALID_REQUEST);
+  const arrayId = await handle(JSON.stringify({ jsonrpc: "2.0", id: [1], method: "echo" }));
+  assert.equal(arrayId?.error?.code, INVALID_REQUEST);
+  const boundary = await handle(
+    JSON.stringify({ jsonrpc: "2.0", id: "y".repeat(256), method: "echo" }),
+  );
+  assert.equal(boundary?.error, undefined);
+  assert.equal(boundary?.id, "y".repeat(256));
+});
+
 test("validateArgs accepts a valid document", () => {
   assert.deepEqual(validateArgs(TOOL_SCHEMA, { url: "https://x.test", event: "done" }), []);
   assert.deepEqual(validateArgs({ type: "string" }, "fine"), []);
