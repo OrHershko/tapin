@@ -103,7 +103,9 @@ Engine-specific enforcement:
   before continuing or failing the request. Names are resolved before a request is
   allowed, and an unresolvable name fails closed.
 - **FakeEngine** calls `evaluateNavigation` in `goto`, so gate tests cannot exercise a
-  fake that is more permissive than the real guard.
+  fake that is more permissive than the real guard. Scripted requests are passed through
+  the real `toRequestInfo` helper, so tests also see the same query stripping and
+  names-only request metadata as the browsers.
 
 ## Adding an engine
 

@@ -222,7 +222,7 @@ export function withPage(engine, page) {
  * @param {boolean} [options.copyVault]
  * @param {FakeScheduler} [options.scheduler]
  * @param {Record<string, unknown>} [options.page]
- * @param {Record<string, { title?: string, text?: string }>} [options.pages] Fake engine pages.
+ * @param {Record<string, { title?: string, text?: string, requests?: Array<Partial<import("../../src/gate/engine/types.mjs").RequestInfo> & { url: string }> }>} [options.pages] Fake engine pages.
  * @param {boolean} [options.unsafe] Enable unsafeCredentialAccess.
  * @param {boolean} [options.input] Enable agent.input.
  * @param {(line: string) => void} [options.onLog]

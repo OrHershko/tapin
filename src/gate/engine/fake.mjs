@@ -11,6 +11,7 @@
 
 import { GuardError } from "../../errors.mjs";
 import { createGuardPolicy, evaluateNavigation } from "../guard.mjs";
+import { toRequestInfo } from "./types.mjs";
 
 /** @typedef {{ method: string, args: unknown[] }} FakeCall */
 /** @typedef {import("./types.mjs").Cookie} Cookie */
@@ -21,10 +22,17 @@ import { createGuardPolicy, evaluateNavigation } from "../guard.mjs";
 /** @typedef {import("./types.mjs").StorageState} StorageState */
 
 /**
+ * A scripted request may use the raw URL: the fake passes it through `toRequestInfo`, the
+ * same helper the real engines use, so a query string can never reach the reqlog verbatim.
+ *
+ * @typedef {Partial<RequestInfo> & { url: string }} ScriptedRequest
+ */
+
+/**
  * @typedef {object} FakePage
  * @property {string} [title]
  * @property {string} [text]
- * @property {RequestInfo[]} [requests] Emitted when the page is navigated to.
+ * @property {ScriptedRequest[]} [requests] Emitted when the page is navigated to.
  */
 
 /**
@@ -65,6 +73,40 @@ function clonePage(page) {
       headerNames: [...(request.headerNames ?? [])],
       bodyKeys: request.bodyKeys ? [...request.bodyKeys] : null,
     })),
+  };
+}
+
+/**
+ * @param {string[] | null | undefined} keys
+ * @returns {string | null}
+ */
+function postDataFor(keys) {
+  if (!keys) return null;
+  if (keys.length === 1) {
+    if (keys[0] === "(array)") return "[]";
+    if (keys[0] === "(primitive)") return "1";
+    if (keys[0] === "(non-json)") return "not json";
+  }
+  return JSON.stringify(Object.fromEntries(keys.map((key) => [key, ""])));
+}
+
+/**
+ * Present a scripted request through the `RawRequest` surface so `toRequestInfo` strips the
+ * query values and derives `queryKeys` exactly like the real browser adapters.
+ *
+ * @param {ScriptedRequest} request
+ * @returns {import("./types.mjs").RawRequest}
+ */
+function rawRequest(request) {
+  const headers = Object.fromEntries((request.headerNames ?? []).map((name) => [name, ""]));
+  return {
+    url: () => request.url,
+    isNavigationRequest: () => request.resourceType === "document",
+    frame: () => ({ parentFrame: () => null }),
+    method: () => request.method ?? "GET",
+    resourceType: () => request.resourceType ?? "other",
+    headers: () => headers,
+    postData: () => postDataFor(request.bodyKeys),
   };
 }
 
@@ -192,7 +234,9 @@ export class FakeSession {
     this.url = url;
     const page = this.pages.get(normaliseUrl(url));
     if (!page) return;
-    for (const request of page.requests ?? []) this.emitRequest(request);
+    for (const request of page.requests ?? []) {
+      this.emitRequest(toRequestInfo(rawRequest(request)));
+    }
   }
 
   /** @returns {Promise<void>} */
