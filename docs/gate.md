@@ -44,6 +44,7 @@ saves the vault, zeroes the key material, closes the browser and exits with code
 | `state.mjs`             | phase, selection, counters and key handles                              |
 | `routes.mjs`            | the single route table, derived sets and the gate decision              |
 | `server.mjs`            | route handlers on top of the engine `Session`                           |
+| `connection-limits.mjs` | socket/header/request timeouts, keep-alive and max connections          |
 | `http.mjs`              | body/response plumbing and the request pipeline                         |
 | `unlock.mjs`            | decrypt, select, launch, restore, commit                                |
 | `lifecycle.mjs`         | merge-save and idempotent shutdown                                      |
@@ -149,6 +150,13 @@ node scripts/gen-route-table.mjs
   exactly like an unknown route (`404 {"error":"route"}`).
 - Legacy method handling is preserved: POST on a GET-only route is `404 route`; any other
   wrong method is `405 method`.
+
+## Server hardening
+
+`src/gate/server.mjs` applies one set of connection limits: a 10 s socket/headers timeout
+(so a stalled partial request line is reaped), a 20 s request timeout, a 5 s keep-alive and
+at most 64 concurrent connections. Tests inject a smaller `connectionTimeoutMs` through
+`startGate` deps.
 
 ## Removed legacy routes (PLAN §5.5 ruling)
 

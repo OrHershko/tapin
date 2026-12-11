@@ -20,6 +20,7 @@ import http from "node:http";
 
 import { LockedError, serializeError } from "../errors.mjs";
 import { fpHash } from "../vault/profile.mjs";
+import { applyConnectionLimits } from "./connection-limits.mjs";
 import { credentialHandlers } from "./credential-access.mjs";
 import { queryless } from "./engine/types.mjs";
 import { evaluateNavigation } from "./guard.mjs";
@@ -360,13 +361,15 @@ const coreHandlers = {
  * Build the HTTP server and its runtime route table.
  *
  * @param {GateRuntime} runtime
+ * @param {number} [connectionTimeoutMs] Injected connection timeout (tests only).
  * @returns {{ server: import("node:http").Server, table: readonly import("./routes.mjs").GateRoute[] }}
  */
-export function createGateServer(runtime) {
+export function createGateServer(runtime, connectionTimeoutMs) {
   const handlers = { ...coreHandlers, ...credentialHandlers };
   const table = createRouteTable(handlers, runtime.config.agent);
   const server = http.createServer((request, response) => {
     void handleRequest(runtime, table, request, response);
   });
+  applyConnectionLimits(server, connectionTimeoutMs);
   return { server, table };
 }

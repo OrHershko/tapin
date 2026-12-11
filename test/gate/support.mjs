@@ -228,6 +228,7 @@ export function withPage(engine, page) {
  * @param {(line: string) => void} [options.onLog]
  * @param {(reason: string) => void} [options.onStopped]
  * @param {number} [options.shutdownTimeoutMs]
+ * @param {number} [options.connectionTimeoutMs]
  * @returns {Promise<{ gate: import("../../src/gate/index.mjs").GateHandle, fixture: GateFixture, engine: import("../../src/gate/engine/fake.mjs").FakeEngine, scheduler: FakeScheduler, logs: string[] }>}
  */
 export async function startTestGate(t, options = {}) {
@@ -261,6 +262,7 @@ export async function startTestGate(t, options = {}) {
     now: () => scheduler.now(),
     onStopped: options.onStopped,
     shutdownTimeoutMs: options.shutdownTimeoutMs,
+    connectionTimeoutMs: options.connectionTimeoutMs,
   });
   t.after(async () => {
     await gate.close("test cleanup").catch(() => {});
