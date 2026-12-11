@@ -135,7 +135,9 @@ async function handleFrame(runtime) {
 /**
  * Both roles may call `status` in every state, but the agent must not learn which page the
  * owner is on before Done: it could otherwise watch the owner type a password or 2FA code.
- * The phone role keeps the full status; the JSON shape is unchanged for the agent.
+ * While the agent gate is closed, `host`/`title` are masked and `taps`/`loggedIn` are
+ * masked too (F8): the live tap count can reveal how many digits were entered on an
+ * on-screen keypad. The phone role keeps the full status; the JSON shape is unchanged.
  *
  * @param {GateRuntime} runtime
  * @param {Record<string, unknown>} _body
@@ -147,13 +149,17 @@ async function handleStatus(runtime, _body, _query, role = "phone") {
   const hidden = role === "agent" && !agentOpen(runtime.state);
   const session = runtime.state.session;
   const title = hidden || !session ? "" : await pageTitle(session);
-  const payload = statusPayload(runtime.state, {
-    host: hidden ? "" : currentHost(runtime),
-    title,
-    fp: fpHash(runtime.state.fingerprint),
-    vault: fs.existsSync(runtime.vaultFile),
-    captured: 0,
-  });
+  const payload = statusPayload(
+    runtime.state,
+    {
+      host: hidden ? "" : currentHost(runtime),
+      title,
+      fp: fpHash(runtime.state.fingerprint),
+      vault: fs.existsSync(runtime.vaultFile),
+      captured: 0,
+    },
+    { maskActivity: hidden },
+  );
   return { status: 200, body: payload };
 }
 
