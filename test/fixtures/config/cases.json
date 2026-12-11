@@ -72,6 +72,33 @@
       "https://e.co/d"
     ],
     [
+      "f",
+      "redirect http localhost",
+      {
+        "doneRedirect": "http://localhost:8080/done"
+      },
+      "doneRedirect",
+      "http://localhost:8080/done"
+    ],
+    [
+      "f",
+      "redirect https loopback",
+      {
+        "doneRedirect": "https://localhost:9341/"
+      },
+      "doneRedirect",
+      "https://localhost:9341/"
+    ],
+    [
+      "f",
+      "redirect app scheme without host",
+      {
+        "doneRedirect": "myapp:"
+      },
+      "doneRedirect",
+      "myapp:"
+    ],
+    [
       "e",
       "port 65535",
       {
@@ -403,7 +430,7 @@
       {
         "doneRedirect": "javascript:alert(1)"
       },
-      "app scheme"
+      "not allowed"
     ],
     [
       "f",
@@ -411,7 +438,7 @@
       {
         "doneRedirect": "data:text/html,x"
       },
-      "app scheme"
+      "not allowed"
     ],
     [
       "f",
@@ -419,53 +446,53 @@
       {
         "doneRedirect": "file:///etc/passwd"
       },
-      "app scheme"
+      "not allowed"
     ],
     [
       "f",
-      "redirect http:",
+      "redirect chrome:",
       {
-        "doneRedirect": "http://example.com/"
+        "doneRedirect": "chrome://settings"
       },
-      "app scheme"
+      "not allowed"
     ],
     [
       "f",
-      "redirect http loopback",
+      "redirect ftp:",
       {
-        "doneRedirect": "http://127.0.0.1:9340/x"
+        "doneRedirect": "ftp://example.com/x"
       },
-      "app scheme"
+      "not allowed"
     ],
     [
       "f",
-      "redirect https loopback",
+      "redirect ws:",
       {
-        "doneRedirect": "https://localhost:9341/"
+        "doneRedirect": "ws://example.com/socket"
       },
-      "non-loopback"
+      "not allowed"
     ],
     [
       "f",
-      "redirect ipv6 loopback",
+      "redirect userinfo",
       {
-        "doneRedirect": "https://[::1]/"
+        "doneRedirect": "https://owner:secret@example.com/done"
       },
-      "non-loopback"
+      "userinfo"
     ],
     [
       "f",
-      "redirect no host",
+      "redirect leading whitespace",
       {
-        "doneRedirect": "myapp:"
+        "doneRedirect": " https://example.com/done"
       },
-      "non-loopback host"
+      "whitespace or control characters"
     ],
     [
       "f",
       "redirect garbage",
       {
-        "doneRedirect": "not a url"
+        "doneRedirect": "nourl"
       },
       "valid URL"
     ],

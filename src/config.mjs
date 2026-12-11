@@ -2,7 +2,8 @@
  * Configuration loader for tapin (PLAN §5.1, §5.4). Invariants: precedence is always defaults <
  * config file < TAPIN_* env < CLI flags; unknown keys anywhere throw ConfigError with the exact
  * path; config files never hold secrets; types are strictly validated (integer ports 1..65535,
- * minutes 1..1440, enums, locale regex, doneRedirect scheme/loopback rules, bare-hostname ui.hosts,
+ * minutes 1..1440, enums, locale regex, doneRedirect is a parseable <= 2048-char URL without
+ * userinfo, whitespace/control characters or a denied scheme, bare-hostname ui.hosts,
  * env booleans only 1|true|0|false); relative home/sitesDir from a FILE resolve against the file's
  * dir, never cwd; the result is deep-frozen and inputs are never mutated.
  */
@@ -11,11 +12,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { validateRedirect } from "./config-redirect.mjs";
 import { ConfigError } from "./errors.mjs";
 
 /**
  * Resolved, deep-frozen configuration (PLAN §5.1). home/sitesDir are absolute; doneRedirect is
- * null, an https: URL or a custom app-scheme URL; ui.hosts are bare hostnames; ports are 1..65535.
+ * null or a parseable URL without userinfo/whitespace and without a denied scheme; ui.hosts are
+ * bare hostnames; ports are 1..65535.
  */
 /** @typedef {{ home: string, engine: "camoufox" | "chromium", locale: string, sitesDir: string, doneRedirect: string | null, ui: { port: number, hosts: string[], pairWindowMin: number, maxPairings: number, pairFragment: string | null }, gate: { port: number }, remote: { mode: "none" | "tailscale-serve", servePort: number }, unlockMin: number, idleMin: number, ttlMin: number, agent: { input: boolean, unsafeCredentialAccess: boolean } }} Config */
 /** @typedef {{ argv?: string[], env?: NodeJS.ProcessEnv, platform?: string, homedir?: string, readFile?: (file: string) => string | Buffer, cwd?: string }} LoadConfigOptions */
@@ -31,7 +34,6 @@ const INT_RE = /^\d+$/;
 const SIGNED_INT_RE = /^-?\d+$/;
 const BOOL_RE = /^(1|true|0|false)$/i;
 const SECRET_KEY_RE = /token|passphrase|password|secret|key/i;
-const BAD_SCHEMES = new Set(["javascript:", "data:", "file:", "http:"]);
 /** @type {[string, string, unknown, string[] | undefined][]} */
 const SCHEMA_ROWS = [
   ["home", "path", null, undefined],
@@ -123,21 +125,7 @@ const VALIDATORS = {
     if (v === null || (typeof v === "string" && PAIR_FRAGMENT_RE.test(v))) return v;
     return bad(at, "null or ^[A-Za-z0-9._~-]{1,64}$", v);
   },
-  redirect: (v, at) => {
-    if (v === null) return null;
-    if (typeof v !== "string" || v === "") return bad(at, "null or a URL", v);
-    let url;
-    try {
-      url = new URL(v);
-    } catch {
-      return bad(at, "a valid URL", v);
-    }
-    if (BAD_SCHEMES.has(url.protocol.toLowerCase())) return bad(at, "https: or an app scheme", v);
-    const h = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    const named = ["localhost", "::1", "0.0.0.0"].includes(h) || h.endsWith(".localhost");
-    if (url.hostname === "" || named || /^127\./.test(h)) return bad(at, "a non-loopback host", v);
-    return v;
-  },
+  redirect: validateRedirect,
 };
 /** @param {SchemaEntry} entry @param {unknown} value @param {string} at @returns {unknown} */
 function validateLeaf(entry, value, at) {
