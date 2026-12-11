@@ -296,7 +296,7 @@ Mitigations:
   subresources, and a CDP `Fetch` handler for redirect hops. The main frame id is read once at
   startup; the paused handler never awaits another CDP command.
   Evidence: code `src/gate/engine/chromium.mjs` `installRouteGuard`; test `test/gate/engine-adapters.test.mjs` "chromium route resolves names and blocks private answers".
-  Evidence: code `src/gate/engine/chromium.mjs` `handlePaused`; test `test/gate/engine-adapters.test.mjs` "chromium CDP handler blocks redirect hops to private addresses".
+  Evidence: code `src/gate/engine/cdp.mjs` `handlePaused`; test `test/gate/engine-adapters.test.mjs` "chromium CDP handler blocks redirect hops to private addresses".
 - Chromium resolves each HTTP(S) host before allowing it, with a 3-second timeout and a 5-minute,
   500-entry cache. Unresolvable names return an empty set, which the guard treats as private.
   Evidence: code `src/gate/engine/chromium.mjs` `createResolver`; test `test/gate/engine-adapters.test.mjs` "chromium route resolves names and blocks private answers".

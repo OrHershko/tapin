@@ -18,6 +18,10 @@ export class FakeFrame {
     this.currentUrl = url;
     /** @type {unknown[]} */
     this.gotos = [];
+    /** True when the frame is out-of-process: it has its own CDP target/session. */
+    this.oop = false;
+    /** @type {FakeCdp | null} */
+    this.cdp = null;
   }
 
   /** @returns {FakeFrame | null} */
@@ -39,6 +43,11 @@ export class FakeFrame {
     this.gotos.push(url);
     this.currentUrl = url;
     return null;
+  }
+
+  /** Mark the frame out-of-process (cross-site iframe): it gets its own CDP session. */
+  makeOutOfProcess() {
+    this.oop = true;
   }
 }
 
@@ -82,10 +91,12 @@ export class FakePage {
    * Attach a child frame (test helper): fires `frameattached` with the new frame.
    *
    * @param {string} [url]
+   * @param {boolean} [oop] True when the frame is out-of-process (own CDP target).
    * @returns {FakeFrame}
    */
-  attachFrame(url = "about:blank") {
+  attachFrame(url = "about:blank", oop = false) {
     const frame = new FakeFrame(this, this.main, url);
+    if (oop) frame.makeOutOfProcess();
     this.emit("frameattached", frame);
     return frame;
   }
@@ -213,9 +224,22 @@ export class FakeContext {
     this.closed = true;
   }
 
-  /** @param {FakePage} page @returns {Promise<FakeCdp>} */
-  async newCDPSession(page) {
-    const cdp = new FakeCdp(page);
+  /**
+   * @param {FakePage | FakeFrame} target Page target or (out-of-process) frame target.
+   * @returns {Promise<FakeCdp>}
+   */
+  async newCDPSession(target) {
+    if (target instanceof FakeFrame) {
+      // Mirrors Playwright: a same-process frame has no session of its own.
+      if (!target.oop) {
+        throw new Error(
+          "This frame does not have a separate CDP session, it is a part of the parent frame's session",
+        );
+      }
+      target.cdp ??= new FakeCdp(this.pageList[0] ?? new FakePage());
+      return target.cdp;
+    }
+    const cdp = new FakeCdp(target);
     this.cdpSessions.push(cdp);
     return cdp;
   }

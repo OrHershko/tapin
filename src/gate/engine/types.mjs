@@ -151,7 +151,9 @@
  * @property {() => Promise<Cookie[]>} cookies
  * @property {() => RawBrowser | null} browser
  * @property {() => Promise<void>} close
- * @property {(page: RawPage) => Promise<RawCdp>} newCDPSession
+ * @property {(page: RawPage | RawFrame) => Promise<RawCdp>} newCDPSession
+ *   For a Page: the page target's session. For a Frame: the frame's own session when it
+ *   is out-of-process (Playwright throws for same-process frames).
  */
 
 /**
