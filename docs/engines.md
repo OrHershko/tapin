@@ -92,8 +92,10 @@ Engine-specific enforcement:
 
 - **Camoufox** gets the PAC through `network.proxy.autoconfig_url`. Firefox evaluates it
   for every request including each redirect hop; private or unresolvable targets go to
-  the dead proxy `127.0.0.1:9`. IPv6 answers are classified by hand because `isInNet`
-  is IPv4-only. A Playwright route additionally enforces the main-frame allowlist.
+  the dead proxy `127.0.0.1:9`. `network.proxy.failover_direct` is set to `false` (and
+  `network.proxy.failover_timeout` to `0`) so Firefox cannot mark that dead proxy down and
+  send later requests DIRECT around the PAC. IPv6 answers are classified by hand because
+  `isInNet` is IPv4-only. A Playwright route additionally enforces the main-frame allowlist.
 - **Chromium** gets a context route for the first request of every frame and all
   subresources, plus a CDP `Fetch` handler for redirect hops. The main frame id is read
   once at startup; the paused-request handler never awaits another CDP round-trip

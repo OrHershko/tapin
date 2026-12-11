@@ -73,6 +73,16 @@ test("camoufox launches with the PAC prefs, blocked workers and the stored finge
     String(prefs["network.proxy.autoconfig_url"]),
     /^data:application\/x-ns-proxy-autoconfig,/,
   );
+  assert.equal(
+    prefs["network.proxy.failover_direct"],
+    false,
+    "a failed dead proxy must never fall back to DIRECT",
+  );
+  assert.equal(
+    prefs["network.proxy.failover_timeout"],
+    0,
+    "the dead proxy is permanent for this profile",
+  );
   assert.deepEqual(session.fingerprint, FINGERPRINT);
   assert.notEqual(session.fingerprint, FINGERPRINT, "the stored object is cloned");
   const context = /** @type {import("./fake-playwright.mjs").FakeContext} */ (
