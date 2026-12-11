@@ -79,6 +79,9 @@ stateDiagram-v2
 - `done` saves the vault (merge), counts the press and opens the agent routes.
 - `login` closes the agent routes again (manual credential typing) without touching the
   unlock window.
+- Shutdown bounds the vault save and the browser close to 8 seconds each (tests inject a
+  smaller `shutdownTimeoutMs`). A hung engine logs a warning naming the step; the keys are
+  still zeroed, the other step is still attempted and `stopped` is still emitted.
 
 ## Route table
 

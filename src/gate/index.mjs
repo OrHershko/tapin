@@ -39,6 +39,7 @@ import { createWiring } from "./wiring.mjs";
  * @property {() => Uint8Array} [rng] Accepted for the PLAN §5.7 dependency seam.
  * @property {(input: string, init?: unknown) => Promise<unknown>} [fetch] Accepted for the seam.
  * @property {(reason: string) => void} [onStopped]
+ * @property {number} [shutdownTimeoutMs] Per-step shutdown bound (tests inject a small value).
  */
 
 /**
