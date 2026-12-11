@@ -8,7 +8,9 @@
  * It deliberately does not validate the boot message; the real gate's own tests cover that.
  */
 
+import { appendFileSync } from "node:fs";
 import http from "node:http";
+import path from "node:path";
 
 let started = false;
 
@@ -38,10 +40,20 @@ function handler(req, res) {
   res.writeHead(200, { "content-type": "application/json" });
   res.end('{"ok":1}');
   if (route === "close") {
+    // The real gate runs its bounded vault save AFTER flushing the 200. FAKE_VAULT_SAVE_MS
+    // models a slow save so the supervisor test can prove it does not end stdin too early.
+    const saveMs = Number(process.env.FAKE_VAULT_SAVE_MS ?? "0");
     setTimeout(() => {
+      if (saveMs > 0) {
+        const stateDir = process.env.FAKE_CHILD_STATE ?? ".";
+        appendFileSync(
+          path.join(stateDir, "vault-saved.json"),
+          `${JSON.stringify({ savedAt: Date.now(), saveMs })}\n`,
+        );
+      }
       process.stdout.write(`${JSON.stringify({ event: "stopped", reason: "close" })}\n`);
       process.exit(0);
-    }, 20);
+    }, 20 + saveMs);
   }
 }
 

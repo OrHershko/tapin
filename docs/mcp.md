@@ -86,18 +86,20 @@ tapin wait --event unlocked|done [--timeout s] [--home dir] [--config file]
 tapin mcp    [--home dir] [--config file]   # run the MCP server on stdio
 ```
 
-Exit codes: `0` ok, `1` failure, `2` usage, `3` timeout (`wait`), `4` no running stack
-(`status`, `close`, `wait`). `tapin mcp` does not resolve a stack at startup: if none is running
-it logs a warning and each tool reports `NO_STACK`; it exits `0` when stdin closes. The three
-finite commands find the running stack via `<home>/run/stack.json`
-(`{pid, agentPort, agentTokenFile, startedAt, instanceId}`, mode `0600`, removed at shutdown);
-`tapin mcp` reads the same record per tool call, so it picks up a stack started later.
-A recorded stack counts as running only when its pid looks like a tapin supervisor **and**
-`GET /<token>/status` answers the documented status shape within 500 ms. A live pid that fails
-that check (recycled pid, a stranger on the port, a wrong token) is a stale record: it is
-removed with one warning and `close` exits 0 with `nothing to close`; files outside
-`<home>/run` are never deleted. A dead pid keeps the old behaviour: it counts as "no running
-stack" and the next `tapin start` replaces the record.
+Exit codes: `0` ok, `1` failure, `2` usage, `3` timeout (`wait`), `4` no running stack.
+`tapin mcp` does not resolve a stack at startup: if none is running it logs a warning and
+each tool reports `NO_STACK`; it exits `0` when stdin closes, and it reads the record again
+on every tool call, so it picks up a stack started later.
+`status`/`close`/`wait`/`mcp` find the running stack via `<home>/run/stack.json`
+(`{pid, pidStart, agentPort, agentTokenFile, startedAt}`, mode `0600`, removed at shutdown).
+A recorded stack counts as running when its pid is alive, its recorded start time matches and
+its command line is the tapin supervisor. A live pid that fails those deterministic checks is
+a stale record: it is removed with one warning and `close` exits 0 with `nothing to close`;
+files outside `<home>/run` are never deleted. A live, identity-verified stack whose
+`GET /<token>/status` probe times out or fails is **not** deleted: MCP tools still try the
+gate and return its typed error (`AGENT_NETWORK`/`AGENT_TIMEOUT`/`AGENT_*`), and `close` falls
+back to stopping the supervisor pid. A dead pid counts as "no running stack" and its stale run
+files are removed.
 
 The MCP transport caps one stdin line at 8 MiB (`MAX_MCP_LINE_BYTES`): a longer line is
 answered with one `-32600` error and is never parsed.

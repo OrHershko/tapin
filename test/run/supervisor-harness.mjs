@@ -87,6 +87,7 @@ export function makeConfig(home, over = {}) {
  * @property {string[]} [uiArgs] scenario flags for the fake ui child
  * @property {Record<string, unknown>} [config] config overrides (ui/remote)
  * @property {number} [readyTimeoutMs]
+ * @property {number} [shutdownWaitMs]
  * @property {number} [pairWindowMs]
  * @property {string} [gateMain] child entry override (a real UI test uses the stub gate)
  * @property {string} [uiMain] child entry override (a real UI test uses src/ui/main.mjs)
@@ -279,7 +280,7 @@ function makeDeps(rec) {
     fetch: optsRef.fetch,
     readyTimeoutMs: optsRef.readyTimeoutMs ?? 5000,
     closeTimeoutMs: 800,
-    shutdownWaitMs: 1500,
+    shutdownWaitMs: optsRef.shutdownWaitMs ?? 1500,
     pairPollMs: 20,
     pairWindowMs: optsRef.pairWindowMs ?? 60000,
     probeDeps: optsRef.probeDeps,

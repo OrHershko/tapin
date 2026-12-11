@@ -2,9 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 import { ConfigError, TapinError } from "../../src/errors.mjs";
-import { GATE_STUB, REAL_UI, anyContains, dirEmpty, makeHarness } from "./supervisor-harness.mjs";
+import {
+  GATE_STUB,
+  REAL_UI,
+  UI_FAKE,
+  anyContains,
+  dirEmpty,
+  makeHarness,
+} from "./supervisor-harness.mjs";
 
 /** @param {import("./supervisor-harness.mjs").Harness} h @returns {Promise<void>} */
 async function waitReady(h) {
@@ -199,4 +207,36 @@ test("the REAL ui child emits paired and keeps a 1.5 s window stack alive", asyn
   assert.equal(res.code, 0);
   assert.match(res.reason, /signal SIGTERM/);
   assert.ok(await dirEmpty(h.runDir));
+});
+
+test("F4: the gate gets its full 5 s vault save before the supervisor exits (10 s ceiling)", async (t) => {
+  const previous = process.env.FAKE_VAULT_SAVE_MS;
+  process.env.FAKE_VAULT_SAVE_MS = "5000";
+  t.after(() => {
+    if (previous === undefined) delete process.env.FAKE_VAULT_SAVE_MS;
+    else process.env.FAKE_VAULT_SAVE_MS = previous;
+  });
+  const h = await makeHarness(t, {
+    gateMain: GATE_STUB,
+    uiMain: UI_FAKE,
+    shutdownWaitMs: 9000,
+  });
+  await waitReady(h);
+  const started = Date.now();
+  h.sup.signal("SIGTERM");
+  const res = await h.result;
+  const elapsed = Date.now() - started;
+
+  assert.equal(res.code, 0, `logs=${h.logs.join(" | ")}`);
+  // The stub writes the marker only after the 5 s "save"; a supervisor that ends stdin first
+  // (the old order) kills it at ~20 ms and the marker never appears.
+  const marker = JSON.parse(await readFile(path.join(h.stateDir, "vault-saved.json"), "utf8"));
+  assert.equal(marker.saveMs, 5000, "the slow vault save completed before the supervisor exited");
+  assert.ok(marker.savedAt <= Date.now(), "the save finished before the supervisor result");
+  assert.ok(elapsed >= 5000, `the supervisor must wait for the save (elapsed ${elapsed} ms)`);
+  assert.ok(
+    elapsed < 9000,
+    `the supervisor must finish within its ceiling (elapsed ${elapsed} ms)`,
+  );
+  assert.ok(await dirEmpty(h.runDir), "the run dir is empty after the stop");
 });

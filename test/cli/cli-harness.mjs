@@ -7,18 +7,20 @@
  */
 
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { writeStackFile } from "../../src/run/stack-file.mjs";
+import { processStartTime } from "../../src/run/stack-probe.mjs";
 
 /** Absolute path of the CLI entry point. */
 export const CLI_PATH = fileURLToPath(new URL("../../src/cli/index.mjs", import.meta.url));
 /**
- * A live process whose basename starts with "tapin-", so the stack liveness identity check
- * treats it as the recorded supervisor. It answers nothing itself; the fake agent does.
+ * A live process that the stack liveness identity check treats as the recorded supervisor:
+ * it is spawned from a copy whose path ends in `src/run/supervisor.mjs` (F6 matches the
+ * script at argv[1], not a "tapin-" basename). It answers nothing itself; the fake agent does.
  */
 const SUPERVISOR_STUB = fileURLToPath(
   new URL("../fixtures/tapin-supervisor-stub.mjs", import.meta.url),
@@ -118,19 +120,38 @@ export async function makeStack(t, agent) {
   const home = await mkdtemp(path.join(os.tmpdir(), "tapin-cli-"));
   const tokenFile = path.join(home, "agent.token");
   await writeFile(tokenFile, `${agent.token}\n`, { mode: 0o600 });
-  const supervisor = spawn(process.execPath, [SUPERVISOR_STUB], {
+  // Spawn the stub from a copy whose argv[1] ends in src/run/supervisor.mjs, the script the
+  // F6 identity matcher accepts.
+  const stubDir = path.join(home, "stub", "src", "run");
+  await mkdir(stubDir, { recursive: true });
+  const stub = path.join(stubDir, "supervisor.mjs");
+  await copyFile(SUPERVISOR_STUB, stub);
+  const supervisor = spawn(process.execPath, [stub], {
     stdio: ["pipe", "ignore", "ignore"],
   });
+  if (supervisor.pid === undefined) throw new Error("supervisor stub has no pid");
+  const pidStart = processStartTime(supervisor.pid);
+  // A real supervisor removes the run record when the gate closes. The fake agent only sets
+  // state.closed, so this test-side watcher performs the supervisor's cleanup (F1 close
+  // waits for the record to disappear before it reports success).
+  let cleaned = false;
+  const watcher = setInterval(() => {
+    if (!agent.state.closed || cleaned) return;
+    cleaned = true;
+    void rm(path.join(home, "run", "stack.json"), { force: true });
+    void rm(tokenFile, { force: true });
+  }, 10);
   t.after(() => {
+    clearInterval(watcher);
     try {
       supervisor.kill("SIGKILL");
     } catch {
       // already gone
     }
   });
-  if (supervisor.pid === undefined) throw new Error("supervisor stub has no pid");
   await writeStackFile(home, {
     pid: supervisor.pid,
+    ...(pidStart === null ? {} : { pidStart }),
     agentPort: agent.port,
     agentTokenFile: tokenFile,
     startedAt: new Date().toISOString(),

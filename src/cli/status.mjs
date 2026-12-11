@@ -27,8 +27,18 @@ export async function run(argv, options = {}) {
     io.stderr("usage: tapin status [--home dir] [--config file]\n");
     return EXIT.USAGE;
   }
-  const found = await requireStack(flags, { env, io, logger });
+  const found = await requireStack(flags, {
+    env,
+    io,
+    logger,
+    probeDeps: options.probeDeps,
+  });
   if (!found) return EXIT.NO_STACK;
+  if (found.stack?.verified === false) {
+    io.stderr(
+      "tapin: warning: the stack is running but did not answer the status probe; try again\n",
+    );
+  }
   const context = contextForHome(found.home, options, logger);
   try {
     const client = await context.getClient();

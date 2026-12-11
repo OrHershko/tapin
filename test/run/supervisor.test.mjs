@@ -5,6 +5,7 @@ import test from "node:test";
 
 import { UsageError } from "../../src/errors.mjs";
 import { readStackFile, writeStackFile } from "../../src/run/stack-file.mjs";
+import { processStartTime } from "../../src/run/stack-probe.mjs";
 import { defaultExec } from "../../src/run/tailscale.mjs";
 import { assertPrivateMode } from "../helpers/platform.mjs";
 import {
@@ -76,14 +77,12 @@ test("happy path (mode none): READY once, files 0600, SIGTERM cleans everything,
     SECRETS.agentToken,
   );
   const stack = JSON.parse(await readFile(path.join(h.runDir, "stack.json"), "utf8"));
-  assert.deepEqual(Object.keys(stack).sort(), [
-    "agentPort",
-    "agentTokenFile",
-    "instanceId",
-    "pid",
-    "startedAt",
-  ]);
-  assert.match(stack.instanceId, /^[0-9a-f]{32}$/);
+  const expectedKeys = ["agentPort", "agentTokenFile", "pid", "startedAt"];
+  const ownStart = processStartTime(process.pid);
+  if (ownStart !== null) expectedKeys.push("pidStart");
+  assert.deepEqual(Object.keys(stack).sort(), expectedKeys.sort());
+  assert.equal("instanceId" in stack, false, "F9: the dead instanceId field is gone");
+  if (ownStart !== null) assert.equal(stack.pidStart, ownStart);
   assert.equal(typeof stack.agentPort, "number");
   assert.ok(
     !JSON.stringify(stack).includes(SECRETS.agentToken),
@@ -92,7 +91,6 @@ test("happy path (mode none): READY once, files 0600, SIGTERM cleans everything,
   const live = await readStackFile(h.home, undefined, { isTapinProcess: () => true });
   assert.ok(live !== null, "the running stack answers the documented status probe");
   assert.equal(live.pid, process.pid);
-  assert.equal(live.instanceId, stack.instanceId);
   h.sup.signal("SIGTERM");
   const res = await h.result;
   assert.equal(res.code, 0);
@@ -328,4 +326,44 @@ test("live stack refusal: UsageError, nothing spawned, files untouched", async (
   );
   assert.equal(h.spawnCalls.length, 0, "no child may be spawned when a live stack exists");
   assert.ok(!(await dirEmpty(h.runDir)), "the live stack's files must be left alone");
+});
+
+test("F1: a live stack that fails the status probe is refused with a retry message, not deleted", async (t) => {
+  const { mkdtemp, mkdir, readFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const home = await mkdtemp(path.join(os.tmpdir(), "tapin-sup-"));
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  await writeStackFile(home, {
+    pid: process.pid,
+    agentPort: 9340,
+    agentTokenFile: path.join(runDir, "agent.token"),
+    startedAt: new Date().toISOString(),
+  });
+  const token = "cd".repeat(24);
+  await (await import("node:fs/promises")).writeFile(path.join(runDir, "agent.token"), token);
+  const h = await makeHarness(t, {
+    home,
+    probeDeps: {
+      isTapinProcess: () => true,
+      fetch: async () => {
+        throw new Error("The operation was aborted due to timeout");
+      },
+    },
+  });
+
+  await assert.rejects(
+    h.result,
+    (err) =>
+      err instanceof UsageError &&
+      /running but did not answer the status probe/.test(err.message) &&
+      /try again/.test(err.message),
+  );
+  assert.equal(h.spawnCalls.length, 0, "nothing may be spawned for a live unverified stack");
+  assert.equal(
+    JSON.parse(await readFile(path.join(runDir, "stack.json"), "utf8")).pid,
+    process.pid,
+    "the live stack's record is left untouched",
+  );
+  assert.equal((await readFile(path.join(runDir, "agent.token"), "utf8")).trim(), token);
 });

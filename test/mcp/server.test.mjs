@@ -305,12 +305,14 @@ test("createStackContext: NO_STACK without a stack file, fresh token read per re
   const client = await ctx2.getClient();
   assert.equal((await client.status()).state, "locked");
 
-  // break the token file: the next getClient probes with the fresh value, gets 404 and
-  // treats the record as stale (the token is re-read, never cached)
+  // Break the token file. The identity-verified supervisor is still alive, so F1 keeps the
+  // record (a non-200 status answer is not proof the stack is gone); the next tool call
+  // tries the gate and maps the 404 to its typed error. The token is re-read, never cached.
   await writeFile(tokenFile, "ffffffffffffffffffffffffffffffffffffffff\n");
+  const staleClient = await ctx2.getClient();
   await assert.rejects(
-    () => ctx2.getClient(),
-    (err) => err instanceof TapinError && err.code === "NO_STACK",
+    () => staleClient.status(),
+    (err) => err instanceof TapinError && err.code === "AGENT_NOT_FOUND",
   );
-  await assert.rejects(stat(path.join(home, "run", "stack.json")));
+  assert.ok(await stat(path.join(home, "run", "stack.json")), "the live record is kept");
 });

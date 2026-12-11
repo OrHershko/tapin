@@ -98,6 +98,11 @@ export function createStackContext({
           code: "NO_STACK",
         });
       }
+      if (stack.verified === false) {
+        // The supervisor is alive but its status probe failed (F1). Still create the client:
+        // the tool call maps the actual gate failure to its existing typed error.
+        log.debug("stack is live but did not answer the status probe", { pid: stack.pid });
+      }
       return createAgentClient({
         baseUrl: `http://127.0.0.1:${stack.agentPort}`,
         readToken: async () => (await readFile(stack.agentTokenFile, "utf8")).trim(),

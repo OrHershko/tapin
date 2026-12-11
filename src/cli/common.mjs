@@ -48,6 +48,9 @@ export const EXIT = Object.freeze({ OK: 0, FAILURE: 1, USAGE: 2, TIMEOUT: 3, NO_
  * @property {number} [readyTimeoutMs]
  * @property {number} [closeTimeoutMs]
  * @property {number} [shutdownWaitMs]
+ * @property {number} [closeConfirmMs] `tapin close` confirmation window (default 10 s).
+ * @property {number} [sigkillAfterMs] `tapin close` SIGTERM -> SIGKILL escalation (default 3 s).
+ * @property {(pid: number, signal: NodeJS.Signals) => void} [kill] Signal sender (tests).
  * @property {number} [pairPollMs]
  * @property {number} [pairWindowMs]
  * @property {string[]} [signals]
@@ -234,24 +237,26 @@ export async function homeFromFlags(flags, env, logger) {
  * @param {Io} options.io
  * @param {import("../logger.mjs").Logger} options.logger
  * @param {boolean} [options.staleOk] Report a removed stale record instead of "no running stack".
- * @returns {Promise<{ home: string, context: import("../mcp/server.mjs").ToolContext | null, stale?: boolean } | null>}
+ * @param {import("../run/stack-probe.mjs").ProbeDeps} [options.probeDeps] Probe injection (tests).
+ * @returns {Promise<{ home: string, context: import("../mcp/server.mjs").ToolContext | null, stack: import("../run/stack-file.mjs").LiveStackFile | null, stale?: boolean } | null>}
  */
-export async function requireStack(flags, { env, io, logger, staleOk = false }) {
+export async function requireStack(flags, { env, io, logger, staleOk = false, probeDeps }) {
   const home = await homeFromFlags(flags, env, logger);
   let stale = false;
   const stack = await readStackFile(home, logger, {
+    ...probeDeps,
     onStale: () => {
       stale = true;
     },
   });
   if (!stack) {
-    if (staleOk && stale) return { home, context: null, stale: true };
+    if (staleOk && stale) return { home, context: null, stack: null, stale: true };
     io.stderr(
       `tapin: no running stack (looked for ${stackFilePath(home)}); start one with: tapin start --site <id>\n`,
     );
     return null;
   }
-  return { home, context: createStackContext({ home, logger }), stale: false };
+  return { home, context: createStackContext({ home, logger }), stack, stale: false };
 }
 
 /**
@@ -270,5 +275,6 @@ export function contextForHome(home, options, logger) {
     timeoutMs: options.timeoutMs,
     now: options.now,
     sleep: options.sleep,
+    probeDeps: options.probeDeps,
   });
 }
