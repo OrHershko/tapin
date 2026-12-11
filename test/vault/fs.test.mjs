@@ -57,6 +57,27 @@ test("an interrupted write leaves the old file and .bak intact; the next write r
   }
 });
 
+test("a planted .tmp symlink is replaced, never followed; the outside target is untouched", () => {
+  if (process.platform === "win32") return; // creating symlinks needs privileges on Windows
+  const root = tmp();
+  try {
+    const dir = path.join(root, "vault");
+    fs.mkdirSync(dir, { mode: 0o700 });
+    const outside = path.join(root, "outside.txt");
+    fs.writeFileSync(outside, "outside");
+    const file = path.join(dir, "profile.vault");
+    fs.symlinkSync(outside, `${file}.tmp`); // planted before the atomic write
+    writeFileAtomic(file, Buffer.from("secret"));
+    assert.equal(fs.readFileSync(outside, "utf8"), "outside", "the symlink target was written");
+    assert.equal(fs.readFileSync(file, "utf8"), "secret");
+    assert.equal(fs.lstatSync(file).isSymbolicLink(), false, "the vault file became a symlink");
+    assert.equal(fs.lstatSync(file).isFile(), true);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  } finally {
+    rm(root);
+  }
+});
+
 test("write failures remove the temp file and never touch the target", (t) => {
   const dir = tmp();
   try {
