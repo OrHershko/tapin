@@ -140,8 +140,8 @@ sequenceDiagram
   P->>U: GET / (cookie)
   U-->>P: 200 phone page + CSP/nosniff/no-referrer/no-store
   P->>U: POST /unlock {code, passphrase, sites} (Origin + application/json)
-  U->>U: lockout -> shapes -> open totp.enc -> verify TOTP -> persist counter -> pad
-  U->>G: POST /<phoneToken>/unlock {passphrase, sites}
+  U->>U: lockout -> shapes -> open totp.enc -> verify TOTP -> persist counter -> derive vault key -> pad
+  U->>G: POST /<phoneToken>/unlock-vaultkey {vaultKey: base64, sites}
   G-->>U: 200
   U-->>P: 200 {ok:1}; pairingClosed = true
 ```
@@ -170,8 +170,10 @@ file back. Store errors answer `500 {"error":"store"}`.
 
 Order is fixed: lockout check → shape check → decrypt `totp.enc` with the passphrase →
 `verifyTotp` (current step ±1, replay guard against the persisted `lastCounter`) → persist
-the new counter atomically **before** forwarding → `POST /<phoneToken>/unlock
-{passphrase, sites}`. A wrong passphrase is indistinguishable from a wrong code: one
+the new counter atomically **before** forwarding → decrypt `profile.vault` with the
+passphrase to obtain the 32-byte vault key → `POST /<phoneToken>/unlock-vaultkey
+{vaultKey: base64, sites}`; the key buffer is zero-filled in a `finally`. The raw passphrase
+never leaves the UI process. A wrong passphrase is indistinguishable from a wrong code: one
 failure, the same `403 {"error":"no"}`, the same padding. Every local answer (success and
 failure) is padded to 2500 ms from request start using the injected clock and `sleep`, so
 tests do not wait in real time.

@@ -329,7 +329,29 @@ function verifyAndPersist(ctx, opened, code) {
 }
 
 /**
- * POST /unlock: lockout -> shape -> open totp -> verify + persist -> gate `/unlock`.
+ * Derive the 32-byte vault key and forward it to the gate; a dead gate is a failure, not a 500.
+ *
+ * @param {VaultContext} ctx
+ * @param {string} passphrase
+ * @param {string[]} sites
+ * @returns {Promise<boolean>} True when the gate accepted the key.
+ */
+async function forwardProfileKey(ctx, passphrase, sites) {
+  /** @type {Buffer | null} */
+  let vaultKey = null;
+  try {
+    vaultKey = ctx.readProfileKey(passphrase);
+    if (!vaultKey) return false;
+    return await ctx.gate.forwardVaultKey(vaultKey, sites);
+  } catch {
+    return false;
+  } finally {
+    if (vaultKey) vaultKey.fill(0);
+  }
+}
+
+/**
+ * POST /unlock: lockout -> shape -> open totp -> verify + persist -> forward the vault key.
  *
  * @param {VaultContext} ctx
  * @param {string} raw
@@ -347,13 +369,7 @@ export async function handleUnlock(ctx, raw) {
     const opened = ctx.openTotp(passphrase);
     if (!opened) return await ctx.refuse(t0, true);
     if (!verifyAndPersist(ctx, opened, body.code)) return await ctx.refuse(t0, true);
-    let forwarded = false;
-    try {
-      forwarded = await ctx.gate.unlock(passphrase, sites);
-    } catch {
-      forwarded = false; // a dead gate is a failed unlock, not a 500
-    }
-    if (!forwarded) return await ctx.refuse(t0, true);
+    if (!(await forwardProfileKey(ctx, passphrase, sites))) return await ctx.refuse(t0, true);
     ctx.clearFailures();
     ctx.markUnlocked();
     await ctx.pad(t0);

@@ -20,6 +20,7 @@ import http from "node:http";
  * @property {string} token
  * @property {Record<string, string | string[] | undefined>} headers
  * @property {unknown} body
+ * @property {string} raw Raw request body, for "must not contain the passphrase" assertions.
  */
 
 /**
@@ -99,6 +100,7 @@ function makeHandler(requests, responses) {
         token: match ? match[1] : "",
         headers: req.headers,
         body: parseJson(body),
+        raw: body,
       };
       requests.push(record);
       answer(record, res, responses);

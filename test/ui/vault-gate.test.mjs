@@ -3,7 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { TOTP_FILE, isLockedOut, lockoutState, totp } from "../../src/vault/index.mjs";
+import {
+  PROFILE_FILE,
+  PROFILE_SITE_TAG,
+  TOTP_FILE,
+  decryptVaultWithRawKey,
+  isLockedOut,
+  lockoutState,
+  readVaultFile,
+  totp,
+} from "../../src/vault/index.mjs";
 import {
   PASSPHRASE,
   get,
@@ -108,7 +117,7 @@ test("enroll: a wrong code counts one failure and is padded", async (t) => {
   assert.equal(fs.existsSync(path.join(fx.vaultDir, TOTP_FILE)), false);
 });
 
-test("unlock: code + passphrase persists the counter before forwarding", async (t) => {
+test("unlock: code + passphrase forwards only the unwrapped vault key", async (t) => {
   const fx = await startTestUi();
   t.after(() => fx.close());
   const { cookie, secret, counter } = await enroll(fx);
@@ -122,9 +131,27 @@ test("unlock: code + passphrase persists the counter before forwarding", async (
   assert.equal(response.status, 200);
   assert.deepEqual(json(response), { ok: 1 });
   assert.equal(fx.sleepCalls.at(-1), 2500);
-  const forwarded = fx.gate.last("unlock");
-  assert.ok(forwarded);
-  assert.deepEqual(forwarded.body, { passphrase: PASSPHRASE, sites: ["alpha"] });
+  // No request body — including parsed or raw bytes — may carry the passphrase.
+  for (const record of fx.gate.requests) {
+    assert.equal(record.raw.includes(PASSPHRASE), false, `passphrase leaked to ${record.route}`);
+  }
+  const withKey = fx.gate.requests.filter(
+    (r) => typeof (/** @type {Record<string, unknown>} */ (r.body).vaultKey) === "string",
+  );
+  assert.equal(withKey.length, 1, "exactly one request must carry the vault key");
+  const forwarded = withKey[0];
+  assert.equal(forwarded.route, "unlock-vaultkey");
+  assert.deepEqual(/** @type {Record<string, unknown>} */ (forwarded.body).sites, ["alpha"]);
+  const key = Buffer.from(
+    String(/** @type {Record<string, unknown>} */ (forwarded.body).vaultKey),
+    "base64",
+  );
+  assert.equal(key.length, 32);
+  assert.deepEqual(
+    decryptVaultWithRawKey(readVaultFile(fx.vaultDir, PROFILE_FILE), key, PROFILE_SITE_TAG).obj,
+    { cookies: [], origins: [] },
+  );
+  key.fill(0);
   assert.equal(readTotp(fx.vaultDir).lastCounter, counter + 1);
   assert.equal(fx.ui.getState().pairingClosed, true);
 });
@@ -230,7 +257,7 @@ test("lockout: an active lockout refuses without counting another failure", asyn
   });
   assert.equal(response.status, 403);
   assert.equal(lockoutState(fx.vaultDir).fails, 0);
-  assert.equal(fx.gate.requests.filter((r) => r.route === "unlock").length, 0);
+  assert.equal(fx.gate.requests.filter((r) => r.route === "unlock-vaultkey").length, 0);
 });
 
 test("lockout: GET /enroll answers 403 while locked out", async (t) => {
@@ -265,18 +292,19 @@ test("unlock: gateBusy refuses a concurrent attempt but the first one completes"
     passphrase: PASSPHRASE,
     sites: ["alpha"],
   });
-  await waitUntil(() => waiters.length >= 1);
+  // Two scrypt derivations (totp + profile) run before the padded answer, hence the longer wait.
+  await waitUntil(() => waiters.length >= 1, 5000);
   const second = post(fx.port, cookie, "unlock", {
     code: codeAt(fx, secret, 0),
     passphrase: PASSPHRASE,
     sites: ["alpha"],
   });
-  await waitUntil(() => waiters.length >= 2);
+  await waitUntil(() => waiters.length >= 2, 5000);
   for (const release of waiters) release();
   const [firstResult, secondResult] = await Promise.all([first, second]);
   assert.equal(firstResult.status, 200);
   assert.equal(secondResult.status, 403);
-  assert.equal(fx.gate.requests.filter((r) => r.route === "unlock").length, 1);
+  assert.equal(fx.gate.requests.filter((r) => r.route === "unlock-vaultkey").length, 1);
 });
 
 test("mode: reports enrollment and never exposes secrets", async (t) => {
