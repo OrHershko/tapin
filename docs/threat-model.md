@@ -549,10 +549,12 @@ Mitigations:
 - Any child exit, any handled signal, or the pair-window expiry stops everything. Nothing is
   restarted; concurrent triggers coalesce into one stop.
   Evidence: code `src/run/shutdown.mjs` `stopAll`; test `test/run/supervisor-failures.test.mjs` "gate dies after ready -> code 1, reason names the child, run dir emptied".
-- Shutdown order: POST `close` to the gate so the vault is saved, wait up to 10 s, kill what is
-  left, run `tailscale serve --https=<port> off`, remove the pair link, `stack.json` and
-  `agent.token`.
+- Shutdown order: POST `close` to the gate so the vault is saved, wait up to 10 s for the gate
+  child to finish its bounded save and exit, then end the remaining children's stdin and kill
+  what is left, run `tailscale serve --https=<port> off`, remove the pair link, `stack.json`
+  and `agent.token`. The supervisor never ends the gate's stdin before the save completes.
   Evidence: code `src/run/shutdown.mjs` `doStop`; test `test/run/supervisor.test.mjs` "happy path (mode none): READY once, files 0600, SIGTERM cleans everything, code 0".
+  Evidence: code `src/run/shutdown.mjs` `doStop`; test `test/run/supervisor-failures.test.mjs` "F4: the gate gets its full 5 s vault save before the supervisor exits (10 s ceiling)".
 - A stack nobody paired with stops itself after `ui.pairWindowMin`; a pairing within the window
   keeps it alive.
   Evidence: code `src/run/supervisor.mjs` `runStack`; test `test/run/supervisor-failures.test.mjs` "pair-window expiry with nobody paired -> self-stop code 0, cleanup".

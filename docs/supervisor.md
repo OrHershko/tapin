@@ -77,7 +77,8 @@ sequenceDiagram
     Note over S,U: pair-window watch: U emits {"event":"paired","count":n}; if count stays 0 for ui.pairWindowMin, S stops everything
     S-->>S: runs until: any child exit | SIGINT/SIGTERM/SIGHUP (SIGBREAK win32) | pair-window expiry
     S->>G: POST http://127.0.0.1:<gatePort>/<agentToken>/close (2.5 s timeout)
-    S->>S: wait <= 10 s for children to exit; then end stdin + kill the rest
+    S->>S: wait (<= 10 s overall) for the gate child to finish its bounded vault save and exit
+    S->>S: then end the remaining children's stdin; wait; kill what is left
     opt tailscale-serve
         S->>T: kill serve child; tailscale serve --https=<servePort> off
     end
@@ -144,11 +145,14 @@ only when they resolve inside `<home>/run`.
 | supervisor dies hard                                   | children see stdin EOF                                                                           | children shut down cleanly by themselves (gate saves vault, UI closes server)                                                                  |
 
 Stop-all is idempotent and coalesces concurrent triggers: POST close to the gate with the agent
-token (2.5 s timeout) so the vault is saved before the browser closes, wait ≤ 10 s for the
-children to exit, end their stdin and kill the rest, run `tailscale serve --https=<servePort>
-off` (also on every exit path, so the port can never forward to something else later), then
-remove `pair_link.txt`, `stack.json`, `agent.token` and `stack.lock`. After every exit path the
-run dir is empty.
+token (2.5 s timeout) so the vault is saved before the browser closes; wait for the **gate
+child** to exit within the overall 10 s ceiling (the gate's own vault save is bounded at 8 s);
+only then end the remaining children's stdin, wait again within the ceiling, and kill what is
+left. The supervisor never ends stdin before the gate finished its save — stdin EOF makes the
+gate force-exit after 2 s, which used to cut the save short (F4). It then runs `tailscale serve
+--https=<servePort> off` (also on every exit path, so the port can never forward to something
+else later), and removes `pair_link.txt`, `stack.json`, `agent.token` and `stack.lock`. After
+every exit path the run dir is empty.
 
 ## Pair-window watch (addition to PLAN §5.7 — for the controller to fold back)
 
