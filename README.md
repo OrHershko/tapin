@@ -57,8 +57,23 @@ npm link        # optional: puts `tapin` on your PATH
 ```
 
 Without `npm link`, run the CLI as `node src/cli/index.mjs <command>`. The default engine's
-browser (Camoufox) is downloaded on first launch if missing; pre-fetch it with
-`npx camoufox-js fetch`.
+browser (Camoufox) is downloaded on first launch if missing; when `camoufox-js` is installed,
+pre-fetch it with `npx camoufox-js fetch`.
+
+`camoufox-js` is an **optional** dependency: its transitive `better-sqlite3` package would
+otherwise run a source build under `npm ci`, and that build needs Visual Studio Build Tools on
+Windows. `playwright-core` (the Chromium engine) is a normal dependency and is always
+installed.
+
+- Plain `npm ci` installs both engines on Linux, macOS and Windows. `better-sqlite3` ships
+  prebuilt binaries; the lockfile records its `"gypfile": false` metadata explicitly because
+  npm otherwise synthesises `node-gyp rebuild` for `npm ci` and fails on Windows without MSVC.
+- If the optional package is skipped (e.g. `npm ci --omit=optional`, a regenerated lockfile,
+  or an unsupported platform), the Chromium engine still works. Use
+  `npm ci --ignore-scripts` (installs every package without running dependency lifecycle
+  scripts) or `npm install`, or run with `--engine chromium`.
+- `--ignore-scripts` means no `preinstall`/`install`/`postinstall`/`prepare` scripts run at
+  all; nothing in this dependency tree needs one at runtime, but it is a global switch.
 
 ## Quick start
 
@@ -121,10 +136,15 @@ Localhost only by default. To use a phone, use Tailscale Serve (`remote.mode:
 ## Requirements
 
 - Node.js >= 22 (`engines` in `package.json`).
-- Linux, macOS and Windows: the CI suite (`.github/workflows/ci.yml`) runs `npm run check` on
-  ubuntu-latest, windows-latest and macos-latest with Node 22 and 24. Other platforms are not yet
-  tested.
+- Linux, macOS and Windows: the CI suite (`.github/workflows/ci.yml`) runs `npm ci` and
+  `npm run check` on ubuntu-latest, windows-latest and macos-latest with Node 22 and 24. Other
+  platforms are not yet tested.
 - A browser for the engine: Camoufox (default) or Playwright Chromium (`--engine chromium`).
+- The default Camoufox engine is the optional `camoufox-js` package. Plain `npm ci` installs
+  it, using `better-sqlite3`'s shipped prebuilt binary; no compiler is needed. If an install
+  skips optional dependencies, the Chromium engine still works and engine creation for
+  Camoufox fails with a `ConfigError` that names `camoufox-js` and suggests `--engine
+chromium`; it never crashes with a bare module-not-found stack trace.
 
 ## Status
 
