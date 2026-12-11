@@ -91,8 +91,8 @@ site-family patterns once. The guard is pure and decides in three kinds:
   `data:` (no network destination), and `blob:` only when the https origin embedded in the
   blob URL itself is a public host — a blob URL is same-origin with its creator by
   construction, so the embedded origin is checked rather than inventing a new engine signal.
-- `evaluateRequest` — subresources, unchanged from the legacy guard: the same host rules,
-  plain HTTP allowed to public hosts, plus `data:`/`blob:` URLs. The main-frame allowlist is
+- `evaluateRequest` — subresources: the same host rules, plain HTTP allowed to public
+  hosts, plus `data:`/`blob:` URLs. The main-frame allowlist is
   not applied to subresources, because sites legitimately load assets from third-party
   public hosts.
 
@@ -105,7 +105,7 @@ with a 50 ms timeout against a fixed set of 253-character adversarial hostnames;
 pattern that does not finish is rejected as catastrophic-backtracking-prone.
 
 `evaluateRequest` applies the same host rules to subresources, but permits plain HTTP
-subresources (public hosts only) and `data:`/`blob:` URLs, matching the legacy guard.
+subresources (public hosts only) and `data:`/`blob:` URLs (see the rule above).
 The main-frame allowlist is not applied to subresources, because sites legitimately
 load assets and captcha frames from third-party public hosts. Plain-HTTP **iframe
 documents** are NOT allowed any more: only subresources keep the http rule

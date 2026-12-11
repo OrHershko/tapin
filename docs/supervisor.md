@@ -71,7 +71,7 @@ sequenceDiagram
     Note over S,U: pair-window watch: U emits {"event":"paired","count":n}; if count stays 0 for ui.pairWindowMin, S stops everything
     S-->>S: runs until: any child exit | SIGINT/SIGTERM/SIGHUP (SIGBREAK win32) | pair-window expiry
     S->>G: POST http://127.0.0.1:<gatePort>/<agentToken>/close (2.5 s timeout)
-    S->>S: wait <= 10 s for children to exit; then end stdin + kill the rest
+    S->>S: end child stdin, wait <= 10 s for exits, then kill the rest
     opt tailscale-serve
         S->>T: kill serve child; tailscale serve --https=<servePort> off
     end
@@ -134,16 +134,17 @@ start replaces the record. Stale run files are deleted only when they resolve in
 | supervisor dies hard                                   | children see stdin EOF                                                                           | children shut down cleanly by themselves (gate saves vault, UI closes server)    |
 
 Stop-all is idempotent and coalesces concurrent triggers: POST close to the gate with the agent
-token (2.5 s timeout) so the vault is saved before the browser closes, wait ≤ 10 s for the
-children to exit, end their stdin and kill the rest, run `tailscale serve --https=<servePort>
-off` (also on every exit path, so the port can never forward to something else later), then
-remove `pair_link.txt`, `stack.json`, `agent.token` and `stack.lock`. After every exit path the
+token (2.5 s timeout) so the vault is saved before the browser closes, end the children's stdin
+(EOF is their shutdown signal), wait ≤ 10 s for them to exit, then kill the rest, run
+`tailscale serve --https=<servePort> off` (also on every exit path, so the port can never
+forward to something else later), then remove `pair_link.txt`, `stack.json`, `agent.token` and
+`stack.lock`. After every exit path the
 run dir is empty.
 
 ## Pair-window watch (addition to PLAN §5.7 — for the controller to fold back)
 
-I7 requires "a stack nobody paired with stops itself after the pair window", which legacy never
-implemented. v0.1 defines it as a **UI-child stdout event**: the UI child emits
+I7 requires "a stack nobody paired with stops itself after the pair window"; v0.1 implements it
+as a **UI-child stdout event**: the UI child emits
 `{"event":"paired","count":n}` (cumulative pairing count) whenever a pairing happens. The
 supervisor marks the stack paired when `count > 0`; if the count is still 0 when
 `now - startedAt >= ui.pairWindowMin * 60000`, it stops everything (exit 0, reason

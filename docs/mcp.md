@@ -42,19 +42,19 @@ JSON `-32700`, invalid params `-32602`; tool failures are normal results with
 
 ## Tools
 
-All inputs are JSON-Schema validated (`additionalProperties: false`); every tool returns
-structured text content.
+All inputs are JSON-Schema validated (`additionalProperties: false`); every tool returns MCP
+content blocks: text for the JSON and text results, an `image` block for `tapin_snapshot`.
 
-| tool                   | arguments                                                                  | result                                                          |
-| ---------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `tapin_status`         | —                                                                          | status JSON (whitelisted fields only, no secrets)               |
-| `tapin_snapshot`       | —                                                                          | MCP `image` content block (base64 jpeg, `mimeType: image/jpeg`) |
-| `tapin_text`           | —                                                                          | `{url, text}` of the current page                               |
-| `tapin_navigate`       | `url` (<= 2048 chars)                                                      | `{ok, url}`                                                     |
-| `tapin_click`          | `selector` and/or `text`, `nth?`                                           | `{ok, url}` or `{ok: 0, error}`                                 |
-| `tapin_type`           | `text` (1..6000 chars, legacy insert limit), `selector?`, `nth?`, `clear?` | `{ok}` or `{ok: 0, error}`                                      |
-| `tapin_wait_for_human` | `event: "unlocked" \| "done"`, `timeoutSec?` (default 600)                 | `{event, elapsedMs}` or a `TIMEOUT:` text                       |
-| `tapin_close`          | —                                                                          | `closed` (works while locked)                                   |
+| tool                   | arguments                                                                      | result                                                          |
+| ---------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `tapin_status`         | —                                                                              | status JSON (whitelisted fields only, no secrets)               |
+| `tapin_snapshot`       | —                                                                              | MCP `image` content block (base64 jpeg, `mimeType: image/jpeg`) |
+| `tapin_text`           | —                                                                              | `{url, text}` of the current page                               |
+| `tapin_navigate`       | `url` (<= 2048 chars)                                                          | `{ok, url}`                                                     |
+| `tapin_click`          | `selector` and/or `text`, `nth?`                                               | `{ok, url}` or `{ok: 0, error}`                                 |
+| `tapin_type`           | `text` (1..6000 chars, documented insert limit), `selector?`, `nth?`, `clear?` | `{ok}` or `{ok: 0, error}`                                      |
+| `tapin_wait_for_human` | `event: "unlocked" \| "done"`, `timeoutSec?` (default 600)                     | `{event, elapsedMs}` or a `TIMEOUT:` text                       |
+| `tapin_close`          | —                                                                              | `closed` (works while locked)                                   |
 
 `tapin_wait_for_human` polls the `status` route once per second until `state` becomes
 `"unlocked"` (event `unlocked`) or `doneCount` increases past the value seen at call start
@@ -86,9 +86,12 @@ tapin wait --event unlocked|done [--timeout s] [--home dir] [--config file]
 tapin mcp    [--home dir] [--config file]   # run the MCP server on stdio
 ```
 
-Exit codes: `0` ok, `1` failure, `2` usage, `3` timeout (`wait`), `4` no running stack.
-`status`/`close`/`wait`/`mcp` find the running stack via `<home>/run/stack.json`
-(`{pid, agentPort, agentTokenFile, startedAt, instanceId}`, mode `0600`, removed at shutdown).
+Exit codes: `0` ok, `1` failure, `2` usage, `3` timeout (`wait`), `4` no running stack
+(`status`, `close`, `wait`). `tapin mcp` does not resolve a stack at startup: if none is running
+it logs a warning and each tool reports `NO_STACK`; it exits `0` when stdin closes. The three
+finite commands find the running stack via `<home>/run/stack.json`
+(`{pid, agentPort, agentTokenFile, startedAt, instanceId}`, mode `0600`, removed at shutdown);
+`tapin mcp` reads the same record per tool call, so it picks up a stack started later.
 A recorded stack counts as running only when its pid looks like a tapin supervisor **and**
 `GET /<token>/status` answers the documented status shape within 500 ms. A live pid that fails
 that check (recycled pid, a stranger on the port, a wrong token) is a stale record: it is
@@ -103,7 +106,7 @@ answered with one `-32600` error and is never parsed.
 
 - **Agent token**: never stored in `stack.json` and never held by the MCP server — only the
   path `agentTokenFile` is stored there, and the client re-reads that file on **every**
-  request. The token rides in the first path segment of each request (legacy wire format
+  request. The token rides in the first path segment of each request (wire format
   `/<token>/<route>`), never in a header, log line or error message; error texts are scrubbed
   of token occurrences before being returned.
 - **Loopback only**: the agent client refuses base URLs that are not loopback
@@ -115,5 +118,6 @@ answered with one `-32600` error and is never parsed.
 - `tapin status` prints only the whitelisted, secret-free fields of the status response
   (`host`, `title`, `fp`, `loggedIn`, `captured`, `taps`, `state`, `doneCount`, `doneAt`,
   `agent`, `expiresAt`, `vault`, `sites`).
-- All diagnostics are single-line JSON on stderr through the redacting logger
-  (`src/logger.mjs`); stdout of `tapin mcp` carries protocol messages only.
+- The MCP server's diagnostics are single-line JSON on stderr through the redacting logger
+  (`src/logger.mjs`); the human CLI commands write plain-text errors to stderr; stdout of
+  `tapin mcp` carries protocol messages only.

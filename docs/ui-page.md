@@ -38,8 +38,7 @@ const html = renderPage({ locale, siteLabels, doneRedirect, nonce }); // full HT
 
 ## Structure
 
-One document, three views toggled by the client script (same structure as the legacy
-in-gate page):
+One document, three views toggled by the client script:
 
 - `#gate` — locked view: host line, title, subtitle, the enroll block (`#en`), the
   grouped site list inside a collapsed `<details class="sd">` with a live count
@@ -54,13 +53,13 @@ in-gate page):
 - `#fin` — post-Done view ("Saved", back to browser / lock).
 
 Icons are same-document SVG `<symbol>`s (`i-face` scan-smiley, `i-check`, `i-caret` —
-the Phosphor glyphs from the legacy page) referenced with `<use href="#i-…">`, so the CSP
+Phosphor glyphs) referenced with `<use href="#i-…">`, so the CSP
 needs no `img-src` exception for them.
 
 ## CSP and client-script rules
 
 The server sends `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'
-data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`.
+data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`.
 Therefore the page has exactly one `<script src="/assets/page.js">` and one
 `<link rel="stylesheet" href="/assets/page.css">` and **no** inline script/style,
 `style=`/`on*=` attributes, external URLs, `eval`/`Function`, or `innerHTML`. The client

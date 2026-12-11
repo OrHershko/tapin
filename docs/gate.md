@@ -1,7 +1,7 @@
 # The gate (browser session server)
 
 The gate owns the browser window and the encrypted profile. It listens on
-`127.0.0.1` only, exposes the legacy-compatible route set from PLAN §5.5 and is driven by
+`127.0.0.1` only, exposes the v0.1 route set from PLAN §5.5 and is driven by
 two roles with two distinct tokens. The phone UI server proxies the phone routes; the agent
 calls the gate directly with the agent token.
 
@@ -148,8 +148,8 @@ node scripts/gen-route-table.mjs
 - `click`/`insert` exist only when `agent.input` is on; `cookies`/`storage`/`reqlog`/
   `fetch` exist only when `agent.unsafeCredentialAccess` is on. A disabled route answers
   exactly like an unknown route (`404 {"error":"route"}`).
-- Legacy method handling is preserved: POST on a GET-only route is `404 route`; any other
-  wrong method is `405 method`.
+- Method handling follows the documented wire format: POST on a GET-only route is
+  `404 route`; any other wrong method is `405 method`.
 
 ## Server hardening
 
@@ -158,7 +158,7 @@ node scripts/gen-route-table.mjs
 at most 64 concurrent connections. Tests inject a smaller `connectionTimeoutMs` through
 `startGate` deps.
 
-## Removed legacy routes (PLAN §5.5 ruling)
+## Removed routes (PLAN §5.5 ruling)
 
 `apiget`, `auth`, `headers`, `reqkeys`, `captures`, the `index.jsonl` / `NNNN.json` capture
 files, `api_log.jsonl`, the request-header capture and the in-gate phone page
@@ -179,13 +179,13 @@ attack surface.
   document must be `https:` to a public host (`http:` documents are denied); it is not
   restricted to the selected sites, because SSO widgets legitimately live on other public
   hosts. Local documents keep the existing rules: `about:blank`, `data:`, and `blob:` with
-  an https public origin embedded in the URL. Subresources keep the legacy rule: plain
+  an https public origin embedded in the URL. Subresources keep the documented rule: plain
   `http:` to public hosts plus `data:`/`blob:`. See `docs/engines.md` for the full table.
 
 ## Credential scope (unsafeCredentialAccess)
 
 When enabled, the scope is ONE site: `startSite` if selected, else the first selected site
-(the legacy `devscope` rule).
+(the single-site scope rule).
 
 - `cookies` filters the context cookies by that site's family.
 - `storage` returns the current page's localStorage/sessionStorage only when the page origin
@@ -193,7 +193,7 @@ When enabled, the scope is ONE site: `startSite` if selected, else the first sel
 - `reqlog` is an in-memory ring of at most 300 request-metadata entries (URL without query,
   query-parameter NAMES, header NAMES, body KEYS). It is never written to disk, never
   contains header or body values, records nothing until the owner pressed Done, and is
-  cleared at shutdown. This deliberately drops the legacy `dev_log.jsonl`.
+  cleared at shutdown. This deliberately drops the old `dev_log.jsonl` file.
 - `fetch` replays a request from inside the page with `credentials: "include"`, allowlisted
   hosts only, and caps the response body at 20 KB.
 - Startup logs the `securityWarnings` banner when the flag is on.
