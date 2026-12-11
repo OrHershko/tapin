@@ -30,9 +30,92 @@ const REGEX_MAX = 200;
 const ALLOWED_KEYS = new Set("id label loginUrl hosts family ssoHosts notes allowPort".split(" "));
 const REQUIRED_KEYS = ["id", "label", "loginUrl", "hosts", "family", "ssoHosts"];
 /** Host strings no site regex may ever match (loopback / metadata / encoded IP forms). */
-const FORBIDDEN = Object.freeze(
-  "localhost 127.0.0.1 10.0.0.1 192.168.1.1 169.254.169.254 [::1] 0x7f000001 2130706433".split(" "),
-);
+/**
+ * IPv4 samples: one varied address per private /8 (plus the broadcast address of every range).
+ * The literal exact-address patterns reviewers used must land in this corpus.
+ */
+const FORBIDDEN_IPV4 = Object.freeze([
+  // unspecified 0.0.0.0/8
+  "0.0.0.0",
+  "0.1.2.3",
+  "0.255.255.255",
+  // RFC1918 10/8
+  "10.0.0.0",
+  "10.0.0.1",
+  "10.20.30.40",
+  "10.255.255.255",
+  // RFC1918 172.16/12 (one per /8)
+  "172.16.0.0",
+  "172.16.0.1",
+  "172.20.30.40",
+  "172.31.255.255",
+  // RFC1918 192.168/16
+  "192.168.0.0",
+  "192.168.0.1",
+  "192.168.1.1",
+  "192.168.5.5",
+  "192.168.255.255",
+  // CGNAT 100.64/10
+  "100.64.0.0",
+  "100.64.0.1",
+  "100.100.1.1",
+  "100.127.255.255",
+  // link-local 169.254/16 (cloud metadata is inside)
+  "169.254.0.0",
+  "169.254.0.1",
+  "169.254.169.254",
+  "169.254.255.255",
+  // loopback 127/8
+  "127.0.0.0",
+  "127.0.0.1",
+  "127.0.0.2",
+  "127.1.2.3",
+  "127.255.255.255",
+  // limited broadcast
+  "255.255.255.255",
+]);
+
+/** IPv6 loopback/unspecified, ULA (fc00::/7), link-local (fe80::/10) and IPv4-mapped forms. */
+const FORBIDDEN_IPV6 = Object.freeze([
+  "::",
+  "0:0:0:0:0:0:0:0",
+  "::1",
+  "0:0:0:0:0:0:0:1",
+  "fc00::",
+  "fc00::1",
+  "fd12:3456:789a::1",
+  "fdff:ffff::1",
+  "fe80::",
+  "fe80::1",
+  "febf::1",
+  "::ffff:127.0.0.1",
+  "::ffff:7f00:1",
+  "::ffff:192.168.1.1",
+  "::ffff:10.0.0.1",
+  "::127.0.0.1",
+]);
+
+/**
+ * @param {string} host
+ * @returns {string} The `https://<host>/` origin form (IPv6 gets brackets).
+ */
+function forbiddenOrigin(host) {
+  if (host.startsWith("[")) return `https://${host}/`;
+  return host.includes(":") ? `https://[${host}]/` : `https://${host}/`;
+}
+
+const FORBIDDEN = Object.freeze([
+  ...new Set(
+    [
+      "localhost",
+      "0x7f000001",
+      "2130706433",
+      ...FORBIDDEN_IPV4,
+      ...FORBIDDEN_IPV6,
+      ...FORBIDDEN_IPV6.map((host) => `[${host}]`),
+    ].flatMap((host) => [host, forbiddenOrigin(host)]),
+  ),
+]);
 /** @param {unknown} e @returns {string} */
 function errText(e) {
   return e instanceof Error ? e.message : String(e);

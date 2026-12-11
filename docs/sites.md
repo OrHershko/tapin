@@ -45,9 +45,11 @@ Unknown keys are rejected. `loginUrl` hostnames must be public: no IP literals i
 Every entry in `hosts`/`family`/`ssoHosts` is compiled once, frozen, and must be:
 
 - anchored (`^...$`), 1..200 chars, a plain regex string with no flags;
-- unable to match loopback, metadata or encoded-IP hosts — rejected when it matches any of
-  `localhost`, `127.0.0.1`, `10.0.0.1`, `192.168.1.1`, `169.254.169.254`, `[::1]`,
-  `0x7f000001`, `2130706433`;
+- unable to match loopback, metadata, RFC1918, CGNAT, link-local, unspecified or broadcast
+  addresses, including IPv6 loopback/ULA/link-local/IPv4-mapped forms, in both the raw host
+  and `https://<host>/` origin spelling (for example `localhost`, `10.20.30.40`,
+  `192.168.5.5`, `169.254.169.254`, `255.255.255.255`, `[::1]`, `[fe80::1]`,
+  `[::ffff:127.0.0.1]`, `0x7f000001`, `2130706433`);
 - free of catastrophic backtracking (nested quantifiers like `(a+)+`, `(.*)*` are rejected; the
   standard subdomain shape `^(?:[a-z0-9-]+\.)*example\.com$` is fine);
 - rejected: lookahead/lookbehind, backreferences, patterns that time out on adversarial 253-char hostnames.
