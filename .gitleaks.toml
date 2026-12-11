@@ -26,7 +26,3 @@ regexes = [
   # Fabricated JWT for the redaction tests (not a token: no signature, no issuer).
   '''eyJhbG[^"]*sR8U''',
 ]
-paths = [
-  # The original implementation is a read-only reference and is deleted before publication.
-  '''^legacy/''',
-]

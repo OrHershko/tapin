@@ -1,24 +1,19 @@
 # Vault compatibility fixtures
 
-These blobs were written by the read-only legacy implementation (`legacy/remote_vault.mjs`) with
-the fixed test passphrase `correct horse battery staple tapin-test` and the fixed inputs recorded
-in `fixture-data.json`.
+These committed blobs pin the format-v1 on-disk layout with the fixed test passphrase
+`correct horse battery staple tapin-test` and the fixed inputs recorded in `fixture-data.json`.
+They were produced once by the reference implementation and are now frozen artefacts: the
+generator was removed together with that implementation, and the test suite never regenerates
+them.
 
-They exist so the vault extraction can prove two properties:
+They exist so the vault code keeps proving that:
 
 - every committed blob (`profile.vault`, the old untagged profile, `totp.enc`, the `passkey.enc`
-  wrap, `lockout.fixture` and `lockout-2fails.fixture` which hold the exact legacy
-  `lockout.json` bytes) is still readable by the new `src/vault` code;
-- the new code still writes blobs that the legacy implementation can read (the generator checks
-  this direction and prints its result).
+  wrap, `lockout.fixture` and `lockout-2fails.fixture`, which hold exact `lockout.json` bytes) is
+  readable by the current `src/vault` code;
+- the documented format (magic bytes, salt/IV/tag sizes, AAD, scrypt parameters and the passkey
+  HKDF info constant) is the one earlier tapin versions wrote, so existing vaults and passkey
+  files keep opening after an upgrade.
 
-`generate-from-legacy.mjs` is **dev-only**: it is not imported by the test suite and not shipped.
-Re-run it from the repository root after changing either implementation:
-
-```sh
-node test/fixtures/vault/generate-from-legacy.mjs
-```
-
-Salts and IVs are random by design, so a re-run rewrites the committed blobs with fresh
-randomness. Tests compare the decrypted content with `fixture-data.json`, never raw bytes. Do not
-edit the blobs by hand.
+Salts and IVs are random by design. Tests compare the decrypted content with `fixture-data.json`,
+never raw bytes. Do not edit the blobs by hand.
