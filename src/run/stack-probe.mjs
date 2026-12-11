@@ -72,6 +72,9 @@ function looksLikeTapin(argv) {
  * @returns {boolean}
  */
 export function isTapinProcess(pid) {
+  // In-process harnesses and library callers run the supervisor in this very process; the
+  // recorded pid is then a tapin process by construction (the CLI never records its own pid).
+  if (pid === process.pid) return true;
   if (process.platform === "linux") {
     try {
       const raw = readFileSync(`/proc/${pid}/cmdline`);

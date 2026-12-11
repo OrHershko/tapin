@@ -135,7 +135,6 @@ test("a real stack record (status shape + tapin process) is still found", async 
   await writeFile(path.join(home, "run", "agent.token"), `${TOKEN}\n`, { mode: 0o600 });
 
   const record = await readStackFile(home, undefined, {
-    isTapinProcess: () => true,
     fetch: globalThis.fetch,
   });
 
