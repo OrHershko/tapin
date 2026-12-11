@@ -28,6 +28,28 @@ import { ConfigError } from "../errors.mjs";
  * @typedef {(url: string, init?: { signal?: AbortSignal, redirect?: "manual" | "follow" | "error", method?: string, headers?: Record<string, string>, body?: string }) => Promise<{ status: number }>} FetchLike */
 
 /**
+ * Windows cannot spawn a `.cmd`/`.bat` directly (EINVAL); it must go through cmd.exe. This
+ * matters for test fixtures and for users whose `tailscale` path is a batch shim.
+ *
+ * @param {string} bin
+ * @returns {boolean}
+ */
+function isWindowsBatch(bin) {
+  return process.platform === "win32" && /\.(cmd|bat)$/i.test(bin);
+}
+
+/**
+ * @param {string} bin
+ * @param {string[]} args
+ * @returns {{ cmd: string, argv: string[] }}
+ */
+function commandFor(bin, args) {
+  if (!isWindowsBatch(bin)) return { cmd: bin, argv: args };
+  // /d skips AutoRun, /s keeps the rest of the line intact, /c runs the batch file.
+  return { cmd: process.env.ComSpec || "cmd.exe", argv: ["/d", "/s", "/c", bin, ...args] };
+}
+
+/**
  * Default exec: synchronous `tailscale` invocation (used for `status --json` and `serve off`).
  *
  * @param {string} bin
@@ -35,7 +57,8 @@ import { ConfigError } from "../errors.mjs";
  * @returns {ExecResult}
  */
 export function defaultExec(bin, args) {
-  return spawnSync(bin, args, { encoding: "utf8", windowsHide: true, timeout: 15000 });
+  const { cmd, argv } = commandFor(bin, args);
+  return spawnSync(cmd, argv, { encoding: "utf8", windowsHide: true, timeout: 15000 });
 }
 
 /**
@@ -47,7 +70,8 @@ export function defaultExec(bin, args) {
  * @returns {import("node:child_process").ChildProcess}
  */
 export function defaultSpawn(bin, args, opts) {
-  return spawn(bin, args, { ...opts, windowsHide: true });
+  const { cmd, argv } = commandFor(bin, args);
+  return spawn(cmd, argv, { ...opts, windowsHide: true });
 }
 
 /** @param {unknown} e @returns {string} */

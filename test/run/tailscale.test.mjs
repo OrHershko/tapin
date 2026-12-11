@@ -12,6 +12,8 @@ import { defaultExec, probeServe, startServe, tailscaleDnsName } from "../../src
 
 const FAKE_BIN = fileURLToPath(new URL("../fixtures/tailscale-fake", import.meta.url));
 const FAKE_CMD = fileURLToPath(new URL("../fixtures/tailscale-fake.cmd", import.meta.url));
+// defaultExec/defaultSpawn route a .cmd through cmd.exe on win32; the POSIX fixture is bash.
+const FAKE = process.platform === "win32" ? FAKE_CMD : FAKE_BIN;
 
 /** @param {Record<string, unknown>} overrides @returns {(bin: string, args: string[]) => { stdout: string, status: number }} */
 const execOf = (overrides) => (_bin, _args) => ({ stdout: JSON.stringify(overrides), status: 0 });
@@ -96,12 +98,9 @@ test("tailscaleDnsName: clear ConfigError when not running / MagicDNS off / HTTP
   );
 });
 
-test("tailscaleDnsName works against the FAKE executable (bin injectable, default exec)", async (t) => {
-  if (process.platform === "win32") {
-    assert.ok(existsSync(FAKE_CMD), "win32 fixture tailscale-fake.cmd must exist");
-    return t.skip("bash fixture; win32 runs tailscale-fake.cmd via cmd /c");
-  }
-  const name = await tailscaleDnsName({ bin: FAKE_BIN });
+test("tailscaleDnsName works against the FAKE executable (bin injectable, default exec)", async () => {
+  assert.ok(existsSync(FAKE), "fake tailscale fixture must exist");
+  const name = await tailscaleDnsName({ bin: FAKE });
   assert.equal(name, "fakehost.tail1234.ts.net");
 });
 
@@ -154,19 +153,26 @@ test("startServe validates ports", () => {
   );
 });
 
-test("startServe + stop against the FAKE executable records serve and off", async (t) => {
-  if (process.platform === "win32") {
-    assert.ok(existsSync(FAKE_CMD));
-    return t.skip("bash fixture; win32 runs tailscale-fake.cmd via cmd /c");
-  }
+test("startServe + stop against the FAKE executable records serve and off", async () => {
+  assert.ok(existsSync(FAKE));
   const state = await mkdtemp(path.join(os.tmpdir(), "tapin-fakets-"));
   const prev = process.env.FAKE_TS_STATE;
   process.env.FAKE_TS_STATE = state;
   try {
-    const handle = startServe({ bin: FAKE_BIN, servePort: 8445, uiPort: 9341 });
-    await new Promise((r) => setTimeout(r, 200));
+    const handle = startServe({ bin: FAKE, servePort: 8445, uiPort: 9341 });
+    // Wait for the fixture to record the mapping; a fixed sleep races cmd.exe startup on a
+    // loaded Windows runner and stop() kills the foreground child.
+    let serveLog = "";
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      try {
+        serveLog = await readFile(path.join(state, "serve.log"), "utf8");
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
     await handle.stop();
-    const serveLog = await readFile(path.join(state, "serve.log"), "utf8");
     const offLog = await readFile(path.join(state, "off.log"), "utf8");
     assert.match(serveLog, /serve --https=8445 http:\/\/127\.0\.0\.1:9341/);
     assert.match(offLog, /off --https=8445/);
@@ -177,8 +183,7 @@ test("startServe + stop against the FAKE executable records serve and off", asyn
 });
 
 test("defaultExec runs a real subprocess (the FAKE bin) and returns stdout", () => {
-  if (process.platform === "win32") return;
-  const res = defaultExec(FAKE_BIN, ["status", "--json"]);
+  const res = defaultExec(FAKE, ["status", "--json"]);
   assert.ok(typeof res !== "string");
   assert.equal(res.status, 0);
   assert.match(String(res.stdout), /fakehost\.tail1234\.ts\.net\./);
