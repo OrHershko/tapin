@@ -309,13 +309,13 @@ Mitigations:
   gate.
   Evidence: code `src/gate/engine/types.mjs` `toRequestInfo`; test `test/gate/engine-adapters.test.mjs` "camoufox exposes request metadata without header or body values".
 
-Gap against PLAN I4: the main frame is HTTPS-only, but iframe documents and other subresources go
-through `evaluateRequest`, which permits `http:`, `data:` and `blob:` and does not restrict
-iframes to the selected sites. The tests pin this behaviour rather than reject it:
-`test/gate/guard.test.mjs` "iframes only have to pass the private-host rule" and
-"evaluateRequest keeps the private-host rule without the main-frame allowlist". This is a real
-gap relative to the I4 wording "main-frame and iframe navigations only to public https hosts"; it
-is recorded again in §14 and §16.
+I4 is verified. Document navigations, main frame and iframe documents alike, are HTTPS-only to a
+public host; iframe documents are not restricted to the selected sites because SSO widgets live
+elsewhere, and subresources keep the weaker network rule (plain HTTP to a public host,
+`data:`/`blob:`). Evidence: code `src/gate/guard.mjs` `evaluateFrameDocument`,
+`evaluateNavigation`; test `test/gate/guard.test.mjs` "iframe documents: https to any public host
+is allowed, http is denied (I4 gap fix)" and the real-browser check
+`test/e2e/engine.e2e.mjs` (a blocked http iframe fired twice reaches the local server zero times).
 
 Residual risk:
 
@@ -665,9 +665,8 @@ These are deliberate choices or accepted risks, not hidden failures.
   not the site's own behaviour.
 - **DNS rebinding is narrowed, not eliminated.** The guard checks resolved answers; it does not
   pin the socket to the checked address. A very fast rebinding answer can still race the check.
-- **Iframes and subresources are weaker than the main frame.** `evaluateRequest` permits `http:`,
-  `data:` and `blob:` and does not restrict iframes to the selected sites. This is the I4 gap in
-  §8 and §16.
+- **Subresources are weaker than document navigations.** `evaluateRequest` permits `http:` to a
+  public host and `data:`/`blob:`, and does not restrict subresources to the selected sites.
 - **WebSockets are not separately tested.** The guard checks the requests the engines intercept;
   no test covers a WebSocket handshake end to end.
 - **Offline vault attack.** scrypt makes each passphrase guess expensive, but a weak passphrase
@@ -714,7 +713,7 @@ These are deliberate choices or accepted risks, not hidden failures.
 | I1        | [§5](#5-pairing-link), [§6](#6-phone-session), [§13](#13-remote-exposure) | `src/ui/boot.mjs` `hostAllowed`, `src/ui/pairing.mjs` `reserve`, `src/ui/session.mjs` `sessionCookie`, `src/ui/security-headers.mjs` `SECURITY_HEADERS`; tests in `test/ui/pairing.test.mjs`, `test/ui/headers.test.mjs` | VERIFIED |
 | I2        | [§7](#7-roles-and-agent-locking)                                          | `src/gate/routes.mjs` `ROUTE_SPECS` / `decideGate`; `test/gate/routes.test.mjs` "EVERY route x state x role has the exact documented gate outcome"                                                                       | VERIFIED |
 | I3        | [§11](#11-capture-and-log-hygiene)                                        | `src/gate/credential-access.mjs` `createCredentialAccess`; `test/gate/credential-access.test.mjs` "reqlog keeps metadata only, filters by scope, honours n/grep and the 300 cap"                                         | VERIFIED |
-| I4        | [§8](#8-navigation-guard)                                                 | `src/gate/guard.mjs` `evaluateNavigation`; `test/gate/guard.test.mjs` "only HTTPS navigations are accepted"                                                                                                              | GAP      |
+| I4        | [§8](#8-navigation-guard)                                                 | `src/gate/guard.mjs` `evaluateNavigation`, `evaluateFrameDocument`; `test/gate/guard.test.mjs` "iframe documents: https to any public host is allowed, http is denied (I4 gap fix)"                                      | VERIFIED |
 | I5        | [§9](#9-vault-crypto-and-lockout)                                         | `src/vault/crypto.mjs` `deriveKey`, `src/vault/lockout.mjs` `recordFailure`; `test/vault/crypto.test.mjs`, `test/vault/lockout.test.mjs`                                                                                 | VERIFIED |
 | I6        | [§9](#9-vault-crypto-and-lockout)                                         | `src/vault/profile.mjs` `mergeProfileState`; `test/vault/profile.test.mjs` "mergeProfileState: unselected sites byte-for-byte, selected replaced, foreign dropped"                                                       | VERIFIED |
 | I7        | [§12](#12-supervisor-lifecycle)                                           | `src/run/shutdown.mjs` `stopAll`, `src/run/supervisor.mjs` `runStack`; `test/run/supervisor-failures.test.mjs` "gate dies after ready -> code 1, reason names the child, run dir emptied"                                | VERIFIED |
@@ -730,10 +729,8 @@ Notes on the verdicts:
 - I3 is verified for the v0.1 surface. The `apiget` validation in the old invariant no longer
   exists because the route and the capture files are removed; the surviving rule is the opt-in,
   metadata-only, agent-open-gated `reqlog`.
-- I4 is a GAP: the main frame is HTTPS-only and confined to the selected sites, but iframe
-  documents and subresources go through `evaluateRequest`, which permits `http:`, `data:` and
-  `blob:` and does not restrict iframes to the selected sites. The code and the tests agree on
-  this behaviour, so the gap is in the invariant wording versus the implementation, not a test
-  failure.
+- I4 is verified for document navigations: the main frame is HTTPS-only and confined to the
+  selected sites, and iframe documents are HTTPS-only to a public host (not confined to the
+  selected sites, because SSO widgets live elsewhere). Subresources keep the weaker rule above.
 - I7 is verified. The old "delete the dev log at shutdown" clause has no analogue because no dev
   log exists; the in-memory request log is cleared at shutdown.
