@@ -87,11 +87,20 @@ test("tapin wait --event done exits 0 when doneCount increases", async (t) => {
   const { home } = await makeStack(t, agent);
   agent.unlock();
   // Register the CLI first, then press Done: `tapin wait --event done` only reports a Done
-  // that happens AFTER it starts (it baselines doneCount in its first poll), so a Done that
-  // arrives before the baseline is correctly NOT reported.
+  // that happens AFTER it starts (it baselines doneCount in its first status call), so a
+  // Done that arrives before the baseline is correctly NOT reported. Three status requests
+  // precede the baseline: requireStack's liveness probe, the context's second probe, then
+  // waitForEvent's baseline. Wait for all three instead of guessing a startup delay
+  // (Windows under load can exceed 900 ms).
   const handle = spawnCli(["wait", "--event", "done", "--timeout", "10", "--home", home]);
   handle.end();
-  setTimeout(() => agent.done(), 900);
+  const statusCount = () => agent.seenPaths.filter((p) => p.endsWith("/status")).length;
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && statusCount() < 3) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.ok(statusCount() >= 3, "the CLI made its baseline status request");
+  agent.done();
 
   const { code } = await handle.exited;
   assert.equal(code, 0);
