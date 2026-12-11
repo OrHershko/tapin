@@ -95,6 +95,27 @@ test("pairing: maxPairings replaces the previous session", async (t) => {
   assert.equal(fx.ui.getState().pairedCount, 2);
 });
 
+test("pairing: 12 concurrent same-key requests yield exactly one pairing", async (t) => {
+  const fx = await startTestUi();
+  t.after(() => fx.close());
+  // A delayed gate keeps every request inside the reservation window simultaneously.
+  fx.gate.setResponse("pair", { status: 200, body: '{"ok":1}', delayMs: 150 });
+  const responses = await Promise.all(
+    Array.from({ length: 12 }, () => request(fx.port, `/?k=${PAIR_KEY}`)),
+  );
+  const won = responses.filter((response) => response.status === 302);
+  const refused = responses.filter((response) => response.status === 403);
+  assert.equal(won.length, 1, `exactly one winner, got ${won.length}`);
+  assert.equal(refused.length, 11);
+  assert.equal(
+    responses.filter((response) => sessionCookieOf(response) !== "").length,
+    1,
+    "exactly one session cookie",
+  );
+  assert.equal(fx.gate.requests.filter((request_) => request_.route === "pair").length, 1);
+  assert.equal(fx.ui.getState().pairedCount, 1);
+});
+
 test("pairing: onPaired fires once per successful pairing, never for a refused key", async (t) => {
   /** @type {number[]} */
   const counts = [];

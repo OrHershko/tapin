@@ -10,6 +10,7 @@ import http from "node:http";
  * @property {number} [status]
  * @property {Record<string, string>} [headers]
  * @property {string | Buffer} [body]
+ * @property {number} [delayMs] Answer after a delay (widens a concurrent-pairing race).
  */
 
 /**
@@ -53,30 +54,35 @@ function parseJson(text) {
  */
 function answer(record, res, responses) {
   const custom = responses.get(record.route);
-  if (custom) {
-    res.writeHead(custom.status ?? 200, custom.headers ?? { "content-type": "application/json" });
-    res.end(custom.body ?? "{}");
-    return;
-  }
-  if (record.route === "frame") {
-    res.writeHead(200, { "content-type": "image/jpeg", "x-vw": "430", "x-vh": "860" });
-    res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-    return;
-  }
-  res.setHeader("content-type", "application/json");
-  if (record.route === "status") {
-    res.end(
-      JSON.stringify({
-        state: "locked",
-        expiresAt: null,
-        host: "secret.example",
-        title: "secret title",
-        sites: ["alpha"],
-      }),
-    );
-    return;
-  }
-  res.end('{"ok":1}');
+  /** @returns {void} */
+  const write = () => {
+    if (custom) {
+      res.writeHead(custom.status ?? 200, custom.headers ?? { "content-type": "application/json" });
+      res.end(custom.body ?? "{}");
+      return;
+    }
+    if (record.route === "frame") {
+      res.writeHead(200, { "content-type": "image/jpeg", "x-vw": "430", "x-vh": "860" });
+      res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      return;
+    }
+    res.setHeader("content-type", "application/json");
+    if (record.route === "status") {
+      res.end(
+        JSON.stringify({
+          state: "locked",
+          expiresAt: null,
+          host: "secret.example",
+          title: "secret title",
+          sites: ["alpha"],
+        }),
+      );
+      return;
+    }
+    res.end('{"ok":1}');
+  };
+  if (custom?.delayMs) setTimeout(write, custom.delayMs);
+  else write();
 }
 
 /**
