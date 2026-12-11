@@ -29,31 +29,26 @@ function errText(e) {
 }
 
 /**
- * Ask the gate to close (vault save + browser close) before any kill. Best effort: the
- * wait/kill that follow still shut everything down. Returns true only when the gate
- * answered with a 2xx, i.e. when waiting for its orderly exit is meaningful.
+ * Ask the gate to close (vault save + browser close) before any kill. Best effort: even when
+ * the POST fails, the supervisor still waits for the gate child (it may be saving) and then
+ * ends stdin/kills what is left.
  *
  * @param {Ctx} ctx
- * @returns {Promise<boolean>}
+ * @returns {Promise<void>}
  */
 async function postClose(ctx) {
   const { state } = ctx;
-  if (state.gatePort <= 0 || state.secrets === null) return false;
+  if (state.gatePort <= 0 || state.secrets === null) return;
   try {
-    const res = await ctx.fetch(
-      `http://127.0.0.1:${state.gatePort}/${state.secrets.agentToken}/close`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-        signal: AbortSignal.timeout(ctx.closeTimeoutMs),
-      },
-    );
-    return res.status >= 200 && res.status < 300;
+    await ctx.fetch(`http://127.0.0.1:${state.gatePort}/${state.secrets.agentToken}/close`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(ctx.closeTimeoutMs),
+    });
   } catch (err) {
     // logged for diagnosis; the wait/kill below still shuts the children down
     ctx.logger.debug("close POST to gate failed", { reason: errText(err) });
-    return false;
   }
 }
 
@@ -133,8 +128,8 @@ export function stopAll(ctx, reason, code = 0) {
 async function doStop(ctx) {
   const { state } = ctx;
   const deadline = ctx.now() + ctx.shutdownWaitMs;
-  const closing = await postClose(ctx);
-  if (closing) await waitForGateExit(ctx, deadline);
+  await postClose(ctx);
+  if (state.gatePort > 0) await waitForGateExit(ctx, deadline);
   await endStdinAndWait(ctx, deadline);
   await killChildren(ctx, deadline);
   if (state.serve !== null) await state.serve.stop();
