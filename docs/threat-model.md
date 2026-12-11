@@ -490,7 +490,7 @@ Mitigations:
   Evidence: code `src/gate/credential-access.mjs` `createCredentialAccess`; test `test/gate/credential-access.test.mjs` "reqlog keeps metadata only, filters by scope, honours n/grep and the 300 cap".
 - Recording is additionally gated on the agent being open: nothing is recorded before Done, even
   when `reqlog` is enabled.
-  Evidence: code `src/gate/credential-access.mjs` `shouldRecord`; test `test/gate/credential-access.test.mjs` "recording is additionally gated on the agent being open (nothing before Done)".
+  Evidence: code `src/gate/credential-access.mjs` `createCredentialAccess`; test `test/gate/credential-access.test.mjs` "recording is additionally gated on the agent being open (nothing before Done)".
 - The credential scope is one site: `startSite` when selected, otherwise the first selected
   site. Sibling sites, third-party hosts and IdP hosts outside that family are not readable.
   Evidence: code `src/gate/credential-access.mjs` `createCredentialAccess`; test `test/gate/credential-access.test.mjs` "scope is one site: startSite when selected, else the first selected".
