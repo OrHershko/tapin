@@ -57,8 +57,7 @@ test("an interrupted write leaves the old file and .bak intact; the next write r
   }
 });
 
-test("a planted .tmp symlink is replaced, never followed; the outside target is untouched", () => {
-  if (process.platform === "win32") return; // creating symlinks needs privileges on Windows
+test("a planted .tmp object is replaced, never followed; the outside target is untouched", (t) => {
   const root = tmp();
   try {
     const dir = path.join(root, "vault");
@@ -66,7 +65,22 @@ test("a planted .tmp symlink is replaced, never followed; the outside target is 
     const outside = path.join(root, "outside.txt");
     fs.writeFileSync(outside, "outside");
     const file = path.join(dir, "profile.vault");
-    fs.symlinkSync(outside, `${file}.tmp`); // planted before the atomic write
+    const tmpPath = `${file}.tmp`;
+    try {
+      fs.symlinkSync(outside, tmpPath); // planted before the atomic write
+    } catch (err) {
+      const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+      if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES")) throw err;
+      // Windows without Developer Mode cannot create symlinks. Closest equivalent: a
+      // planted .tmp directory must make the atomic write fail loudly instead of being
+      // followed, and the outside target/file must stay untouched.
+      t.diagnostic(`symlink privilege unavailable (${code}); planting a .tmp directory instead`);
+      fs.mkdirSync(tmpPath);
+      assert.throws(() => writeFileAtomic(file, Buffer.from("secret")));
+      assert.equal(fs.readFileSync(outside, "utf8"), "outside", "the outside target was written");
+      assert.equal(fs.existsSync(file), false, "no target file may be created");
+      return;
+    }
     writeFileAtomic(file, Buffer.from("secret"));
     assert.equal(fs.readFileSync(outside, "utf8"), "outside", "the symlink target was written");
     assert.equal(fs.readFileSync(file, "utf8"), "secret");

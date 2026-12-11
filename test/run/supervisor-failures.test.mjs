@@ -59,7 +59,9 @@ test("ready timeout error redacts the child's stderr tail (no long hex leaks)", 
   const noisy = "ab".repeat(24); // 48 hex chars on the fake gate's stderr
   const h = await makeHarness(t, {
     gateArgs: ["--silent", `--noisy-stderr=${noisy}`],
-    readyTimeoutMs: 1000,
+    // Generous budget: this test is about redaction, and the child's stderr chunk must have
+    // been read before the timeout fires (1000 ms races pipe delivery on a loaded Windows box).
+    readyTimeoutMs: 2000,
   });
   const res = await h.result;
   assert.equal(res.code, 1);
@@ -172,6 +174,9 @@ test("the REAL ui child emits paired and keeps a 1.5 s window stack alive", asyn
   const h = await makeHarness(t, {
     gateMain: GATE_STUB,
     uiMain: REAL_UI,
+    // Port 0: other test files run in parallel; a fixed 9341 can be taken (EADDRINUSE).
+    // The bare hosts keep the Host allow-list matching the ephemeral port.
+    config: { ui: { port: 0, hosts: ["127.0.0.1", "localhost"] } },
     pairWindowMs: 1500,
   });
   await waitReady(h);

@@ -39,7 +39,8 @@ function deepGet(config, key) {
 }
 
 test("the committed config table equals the table generated from configSchemaSummary()", () => {
-  const markdown = fs.readFileSync(DOC, "utf8");
+  // Normalise EOLs so the check is the same on a CRLF checkout (git autocrlf) and LF.
+  const markdown = fs.readFileSync(DOC, "utf8").replaceAll("\r\n", "\n");
   const table = generateConfigTable();
   const begin = markdown.indexOf(BEGIN_MARKER);
   const end = markdown.indexOf(END_MARKER);
@@ -51,11 +52,13 @@ test("the committed config table equals the table generated from configSchemaSum
 });
 
 test("the generator reports no change on the committed document", (t) => {
-  const file = new URL("../../docs/configuration.md", import.meta.url).pathname;
-  const before = fs.readFileSync(file, "utf8");
-  const changed = writeConfigTable(file);
-  t.after(() => fs.writeFileSync(file, before));
-  assert.equal(changed, false);
+  // Work on a normalised temp copy: a CRLF checkout (git autocrlf) must not make the
+  // generator look "dirty", and a failing assertion must never leave the real doc edited.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tapin-config-docs-gen-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "configuration.md");
+  fs.writeFileSync(file, fs.readFileSync(DOC, "utf8").replaceAll("\r\n", "\n"));
+  assert.equal(writeConfigTable(file), false);
 });
 
 test("missing markers are a hard error, not a silent append", () => {
@@ -102,14 +105,21 @@ test("every flag in the table sets its documented key through loadConfig", () =>
     const sample = cases[flag];
     assert.ok(sample, `sample value for ${flag}`);
     const argv = sample[0] === null ? [flag] : [flag, sample[0]];
-    const config = loadConfig({ argv, env: {}, platform: "linux", homedir: dir, cwd: dir });
+    const config = loadConfig({
+      argv,
+      env: {},
+      platform: process.platform,
+      homedir: dir,
+      cwd: dir,
+    });
     assert.deepEqual(deepGet(config, key), sample[1], `${flag} sets ${key}`);
   }
 });
 
 test("the minimal tapin.config.json example in the doc loads through loadConfig", () => {
   const dir = tempDir();
-  const markdown = fs.readFileSync(DOC, "utf8");
+  // A CRLF checkout (git autocrlf) must parse exactly like the LF one.
+  const markdown = fs.readFileSync(DOC, "utf8").replaceAll("\r\n", "\n");
   const begin = markdown.indexOf(EXAMPLE_BEGIN);
   const end = markdown.indexOf(EXAMPLE_END);
   assert.notEqual(begin, -1, "example BEGIN marker present");
@@ -122,7 +132,7 @@ test("the minimal tapin.config.json example in the doc loads through loadConfig"
   const config = loadConfig({
     argv: ["--config", file],
     env: {},
-    platform: "linux",
+    platform: process.platform,
     homedir: dir,
     cwd: dir,
   });

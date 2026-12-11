@@ -74,6 +74,20 @@ function portFree(port) {
   });
 }
 
+/**
+ * A dead pid does not guarantee the kernel finished releasing its listening socket; on
+ * Windows the close becomes visible a moment later. Poll instead of sampling once.
+ *
+ * @param {number} port
+ * @param {number} ms
+ * @returns {Promise<boolean>} True when the port is free before the deadline.
+ */
+async function waitPortFree(port, ms) {
+  const deadline = Date.now() + ms;
+  while (!(await portFree(port)) && Date.now() < deadline) await wait(50);
+  return portFree(port);
+}
+
 test("SIGKILL of the supervisor: both children exit within 3 s, the gate port is freed, the run files are stale", async (t) => {
   const home = tempDir();
   t.after(() => removeDir(home));
@@ -115,7 +129,7 @@ test("SIGKILL of the supervisor: both children exit within 3 s, the gate port is
     [],
     `children still alive 3 s after the supervisor was killed: ${remaining}`,
   );
-  assert.equal(await portFree(gatePort), true, "the gate port must be free once the child exits");
+  assert.equal(await waitPortFree(gatePort, 3000), true, "the gate port must be free");
 
   // The supervisor died before it could remove anything: the run files remain, but they are
   // stale (dead pid), which is what a later `tapin start` checks before replacing them.

@@ -196,7 +196,7 @@ test("main: a listen failure exits 1", async (t) => {
   assert.match(io.err(), /ui failed to start/);
 });
 
-test("main: SIGTERM shuts down cleanly", async (t) => {
+test("main: SIGTERM (POSIX) or stdin EOF (Windows) shuts down cleanly", async (t) => {
   const gate = await startStubGate();
   const dir = tempVaultDir();
   const child = spawnMain();
@@ -207,6 +207,18 @@ test("main: SIGTERM shuts down cleanly", async (t) => {
   });
   child.stdin?.write(`${JSON.stringify(makeBoot({ gatePort: gate.port, vaultDir: dir }))}\n`);
   await waitFor(() => io.out().includes("\n"));
+  if (process.platform === "win32") {
+    // Windows has no SIGTERM: child.kill("SIGTERM") is TerminateProcess, which cannot run
+    // a handler. The documented clean shutdown path there is stdin EOF (supervisor gone).
+    child.stdin?.end();
+    const exited = await waitExit(child);
+    assert.equal(exited.code, 0);
+    assert.deepEqual(jsonLines(io.out()).at(-1), {
+      event: "stopped",
+      reason: "supervisor-gone",
+    });
+    return;
+  }
   child.kill("SIGTERM");
   const exited = await waitExit(child);
   assert.equal(exited.code, 0);

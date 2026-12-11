@@ -84,10 +84,12 @@ test("home from the config file is honoured: <default home>/config.json {home: B
   t.after(() => agent.close());
   const { home: homeB } = await makeStack(t, agent);
   const xdg = await mkdtemp(path.join(os.tmpdir(), "tapin-wire-"));
-  const defaultHomeDir = path.join(xdg, "tapin"); // XDG_STATE_HOME/tapin is the default home
+  const defaultHomeDir = path.join(xdg, "tapin"); // <state-dir>/tapin is the default home
   await mkdir(defaultHomeDir, { recursive: true });
   await writeFile(path.join(defaultHomeDir, "config.json"), JSON.stringify({ home: homeB }));
-  const res = await runCli(["status"], { XDG_STATE_HOME: xdg });
+  // XDG is POSIX-only; Windows reads %LOCALAPPDATA%/tapin.
+  const stateEnv = process.platform === "win32" ? { LOCALAPPDATA: xdg } : { XDG_STATE_HOME: xdg };
+  const res = await runCli(["status"], stateEnv);
   assert.equal(res.code, 0, `expected the stack in ${homeB} to be found, stderr=${res.stderr}`);
   assert.equal(JSON.parse(res.stdout).state, "locked");
 });
@@ -142,6 +144,7 @@ test("config file in <default home>/config.json is picked up without --config", 
   const defaultHomeDir = path.join(xdg, "tapin");
   await mkdir(defaultHomeDir, { recursive: true });
   await writeFile(path.join(defaultHomeDir, "config.json"), JSON.stringify({ home: homeB }));
-  const res = await runCli(["status"], { XDG_STATE_HOME: xdg });
+  const stateEnv = process.platform === "win32" ? { LOCALAPPDATA: xdg } : { XDG_STATE_HOME: xdg };
+  const res = await runCli(["status"], stateEnv);
   assert.equal(res.code, 0, `stderr=${res.stderr}`);
 });

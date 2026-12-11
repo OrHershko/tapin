@@ -7,7 +7,7 @@
  */
 
 import { spawn as realSpawn } from "node:child_process";
-import { mkdtemp, readdir, stat } from "node:fs/promises";
+import { mkdtemp, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,12 @@ export const GATE_FAKE = fileURLToPath(
 export const UI_FAKE = fileURLToPath(new URL("../fixtures/children/ui-fake.mjs", import.meta.url));
 export const GATE_STUB = fileURLToPath(new URL("./gate-stub-child.mjs", import.meta.url));
 export const REAL_UI = fileURLToPath(new URL("../../src/ui/main.mjs", import.meta.url));
-export const FAKE_TS = fileURLToPath(new URL("../fixtures/tailscale-fake", import.meta.url));
+export const FAKE_TS = fileURLToPath(
+  new URL(
+    process.platform === "win32" ? "../fixtures/tailscale-fake.cmd" : "../fixtures/tailscale-fake",
+    import.meta.url,
+  ),
+);
 export const SITES_DIR = fileURLToPath(new URL("../../sites", import.meta.url));
 
 /**
@@ -129,6 +134,25 @@ export async function makeHarness(t, opts = {}) {
     deps: makeDeps(rec),
   });
   const result = sup.run();
+  // A failed assertion must not leave the supervisor (and its real child processes)
+  // running: the test runner would then wait forever for the open pipes. This is
+  // especially important on Windows, where child.kill() is a hard kill.
+  t.after(async () => {
+    sup.signal("SIGTERM");
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
+    await Promise.race([
+      result.then(
+        () => undefined,
+        () => undefined,
+      ),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 5000);
+        timer.unref();
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+  });
   return {
     home,
     stateDir,
@@ -200,7 +224,15 @@ function makeRecorders() {
       stdio: String(spawnOpts.stdio),
     });
     const extra = extraArgsFor(args);
-    const child = realSpawn(cmd, [...args, ...extra], spawnOpts);
+    // Windows cannot spawn a .cmd fixture directly; go through cmd.exe like defaultSpawn.
+    const isBatch = process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd);
+    const child = isBatch
+      ? realSpawn(
+          process.env.ComSpec || "cmd.exe",
+          ["/d", "/s", "/c", cmd, ...args, ...extra],
+          spawnOpts,
+        )
+      : realSpawn(cmd, [...args, ...extra], spawnOpts);
     const stdin = child.stdin;
     if (stdin !== null) {
       // record the boot lines the supervisor writes (only children get piped stdin)
@@ -260,11 +292,6 @@ function makeDeps(rec) {
 /** @param {string} dir @returns {Promise<boolean>} */
 export async function dirEmpty(dir) {
   return (await readdir(dir)).length === 0;
-}
-
-/** @param {string} file @returns {Promise<number>} */
-export async function modeOf(file) {
-  return (await stat(file)).mode & 0o777;
 }
 
 /** @param {string[]} haystack @param {string} needle @returns {boolean} */

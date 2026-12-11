@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DOC = path.join(ROOT, "docs", "threat-model.md");
 
 /** One line per mitigation: code path + symbol, then test path + exact title. */
@@ -127,7 +128,8 @@ test("the document has no retired-source references or line-number citations", (
 });
 
 test("the trust-boundary diagram is a structurally valid flowchart", () => {
-  assertMermaidFlowchart(fs.readFileSync(DOC, "utf8"));
+  // A CRLF checkout (git autocrlf) must parse exactly like the LF one.
+  assertMermaidFlowchart(fs.readFileSync(DOC, "utf8").replaceAll("\r\n", "\n"));
 });
 
 test("the required sections and the I1-I10 verdict table are present", () => {

@@ -91,6 +91,10 @@ export function uiHostsFor(ctx) {
   if (ts) {
     hosts.push(`${dns}:${ctx.config.remote.servePort}`);
     if (ctx.config.remote.servePort === 443) hosts.push(dns);
+  } else if (ctx.config.ui.port === 0) {
+    // Ephemeral port (tests/fabricated config): a `host:0` entry is invalid and would be
+    // rejected by the UI boot validator; a bare host matches whatever port it binds.
+    hosts.push("127.0.0.1", "localhost");
   } else {
     hosts.push(`127.0.0.1:${ctx.config.ui.port}`, `localhost:${ctx.config.ui.port}`);
   }

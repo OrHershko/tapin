@@ -9,6 +9,7 @@
 import { webcrypto } from "node:crypto";
 import fs from "node:fs";
 import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 
 import { parseHtml } from "./fake-dom.mjs";
 
@@ -137,7 +138,7 @@ function makeWindow(opts, calls, timers, location) {
   };
 }
 
-const CLIENT_PATH = new URL("../../src/ui/page/client/page.js", import.meta.url).pathname;
+const CLIENT_PATH = fileURLToPath(new URL("../../src/ui/page/client/page.js", import.meta.url));
 
 // One compiled script for every boot: all runs share the same filename, so V8 coverage
 // merges them into a single row for src/ui/page/client/page.js.

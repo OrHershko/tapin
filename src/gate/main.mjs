@@ -21,7 +21,7 @@
 import { ConfigError, serializeError } from "../errors.mjs";
 import { createLogger } from "../logger.mjs";
 import { BootError, validateBootMessage } from "./boot.mjs";
-import { createEngine } from "./engine/index.mjs";
+import { loadEngine } from "./engine/index.mjs";
 import { startGate } from "./index.mjs";
 
 const MAX_BOOT_BYTES = 256 * 1024;
@@ -111,6 +111,7 @@ function fail(error, code) {
 /**
  * Build the configured engine without importing a browser module until the first launch.
  * This keeps startup fast and keeps tests that only exercise the protocol browser-free.
+ * `loadEngine` converts a missing optional package into a named ConfigError.
  *
  * @param {string} name
  * @returns {import("./engine/types.mjs").Engine}
@@ -119,20 +120,7 @@ function lazyEngine(name) {
   return {
     name,
     async launch(options) {
-      const playwright = await import("playwright-core");
-      /** @type {import("./engine/types.mjs").EngineDeps} */
-      const deps = {
-        playwright: /** @type {import("./engine/types.mjs").PlaywrightModule} */ (
-          /** @type {unknown} */ (playwright)
-        ),
-        logger,
-      };
-      if (name === "camoufox") {
-        deps.camoufox = /** @type {import("./engine/types.mjs").CamoufoxModule} */ (
-          /** @type {unknown} */ (await import("camoufox-js"))
-        );
-      }
-      return createEngine(name, deps).launch(options);
+      return (await loadEngine(name, { logger })).launch(options);
     },
   };
 }

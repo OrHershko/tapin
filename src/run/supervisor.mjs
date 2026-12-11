@@ -305,6 +305,16 @@ async function runStack(ctx) {
   ctx.onStop = (reason, code) => stopAll(ctx, reason, code);
   registerSignals(ctx);
   try {
+    // A stop may have been requested while preflight was still running (a test cleanup
+    // signal, or a second signal racing the first). Never boot children after that.
+    if (ctx.state.stopping) {
+      await ctx.state.stopPromise;
+      return {
+        code: ctx.state.exitCode,
+        reason: ctx.state.stopReason,
+        pairLinkFile: ctx.state.pairLinkFile,
+      };
+    }
     if (ctx.config.remote.mode === "tailscale-serve") {
       ctx.state.dns = await tailscaleDnsName({ bin: ctx.tailscaleBin, exec: ctx.exec });
     }

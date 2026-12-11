@@ -17,8 +17,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 
-import * as camoufoxModule from "camoufox-js";
-import { generateFingerprint } from "camoufox-js/dist/fingerprints.js";
 import { chromium, firefox } from "playwright-core";
 
 import { createEngine } from "../../src/gate/engine/index.mjs";
@@ -26,6 +24,16 @@ import { createGuardPolicy } from "../../src/gate/guard.mjs";
 
 // camoufox-js would otherwise try to install a browser; the controller provides them.
 process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD ??= "1";
+
+// `camoufox-js` is an optional dependency. Build the specifiers at runtime so eslint/tsc
+// stay green on a Windows `npm ci` where the optional native package was skipped.
+const CAMOUFOX = "camoufox-js";
+const camoufoxModule = /** @type {Record<string, unknown>} */ (await import(CAMOUFOX));
+const fingerprints =
+  /** @type {{ generateFingerprint: (window?: unknown, config?: Record<string, unknown>) => import("../../src/gate/engine/types.mjs").Fingerprint }} */ (
+    await import(`${CAMOUFOX}/dist/fingerprints.js`)
+  );
+const generateFingerprint = fingerprints.generateFingerprint;
 
 /** @param {number} ms @returns {Promise<void>} */
 function wait(ms) {

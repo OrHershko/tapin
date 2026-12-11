@@ -87,7 +87,7 @@ test("valid boot prints ready, binds 127.0.0.1, and stdin EOF prints stopped + e
   });
   child.stdin.write(`${JSON.stringify(boot)}\n`);
 
-  const ready = await waitForLine(stdout, (line) => JSON.parse(line).event === "ready");
+  const ready = await waitForLine(stdout, (line) => JSON.parse(line).event === "ready", stderr);
   assert.equal(ready.length, 1, "ready is the first and only event so far");
   const readyEvent = JSON.parse(ready[0]);
   assert.equal(typeof readyEvent.port, "number");
@@ -215,9 +215,10 @@ function waitForExitWithin(child, ms) {
 /**
  * @param {string[]} lines
  * @param {(line: string) => boolean} predicate
+ * @param {string[]} [stderr]
  * @returns {Promise<string[]>}
  */
-function waitForLine(lines, predicate) {
+function waitForLine(lines, predicate, stderr = []) {
   return new Promise((resolve, reject) => {
     const timer = setInterval(() => {
       const index = lines.findIndex(predicate);
@@ -227,7 +228,11 @@ function waitForLine(lines, predicate) {
     }, 10);
     setTimeout(() => {
       clearInterval(timer);
-      reject(new Error(`line not seen; got ${JSON.stringify(lines)}`));
+      reject(
+        new Error(
+          `line not seen; stdout=${JSON.stringify(lines)} stderr=${JSON.stringify(stderr)}`,
+        ),
+      );
     }, 15000).unref();
   });
 }

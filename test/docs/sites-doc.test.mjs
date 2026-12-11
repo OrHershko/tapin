@@ -12,7 +12,8 @@ const END = "<!-- END SITE EXAMPLE -->";
 
 /** @returns {Record<string, unknown>} the worked example from docs/sites.md */
 function docExample() {
-  const markdown = fs.readFileSync(DOC, "utf8");
+  // A CRLF checkout (git autocrlf) must parse exactly like the LF one.
+  const markdown = fs.readFileSync(DOC, "utf8").replaceAll("\r\n", "\n");
   const begin = markdown.indexOf(BEGIN);
   const end = markdown.indexOf(END);
   assert.notEqual(begin, -1, "example BEGIN marker present");

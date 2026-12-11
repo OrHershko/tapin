@@ -66,12 +66,17 @@ async function main() {
   return mod.run(rest, { env: process.env });
 }
 
+// Set `process.exitCode` instead of calling `process.exit()`: on Windows, exiting while an
+// undici fetch handle is closing triggers a libuv assertion (uv_async_send on a closing
+// handle). Finite commands have no live handles left, so Node exits by itself shortly after.
 main().then(
-  (code) => process.exit(code),
+  (code) => {
+    process.exitCode = code;
+  },
   (err) => {
     const usage =
       err instanceof TapinError && (err.code === "CONFIG_ERROR" || err.code === "USAGE_ERROR");
     process.stderr.write(`${formatError(err)}\n`);
-    process.exit(usage ? 2 : 1);
+    process.exitCode = usage ? 2 : 1;
   },
 );

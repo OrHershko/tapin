@@ -12,9 +12,16 @@ session.
 
 The engine name comes from the `engine` config value (`camoufox` by default) and can be
 overridden with `--engine` on the CLI. `listEngines()` returns the two real engines;
-`createEngine(name, deps)` builds one. `deps` contains the already-installed
-`camoufox-js` and `playwright-core` modules, so importing an engine adapter never
-imports or launches a browser. `FakeEngine` is exported for gate tests only.
+`createEngine(name, deps)` builds one from injected modules, and `loadEngine(name)` imports
+them lazily. `deps` contains the already-installed `camoufox-js` and `playwright-core`
+modules, so importing an engine adapter never imports or launches a browser. `FakeEngine`
+is exported for gate tests only.
+
+`camoufox-js` is an optional dependency (its `better-sqlite3` dependency ships prebuilt
+binaries; the lock records `"gypfile": false` so `npm ci` does not try a source build). When
+an install skips optional dependencies, `loadEngine("camoufox")` throws a `ConfigError`
+naming `camoufox-js`; install with `npm install` / `npm ci --ignore-scripts` to get the
+prebuilt binary, or run `--engine chromium`.
 
 ## Interface
 
