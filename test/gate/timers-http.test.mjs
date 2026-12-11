@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TOKENS, call, startTestGate, unlockFixture, FakeScheduler } from "./support.mjs";
+import { TOKENS, call, done, startTestGate, unlockFixture, FakeScheduler } from "./support.mjs";
 
 const MIN = 60_000;
 
@@ -80,6 +80,7 @@ test("an agent call counts as a real action; status does not", async (t) => {
     config: { ttlMin: 10, idleMin: 1, unlockMin: 10 },
   });
   await unlockFixture(gate, TOKENS);
+  await done(gate, TOKENS);
   scheduler.advance(50_000);
   await call(gate.port, TOKENS.agentToken, "snap");
   scheduler.advance(50_000);

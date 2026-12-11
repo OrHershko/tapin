@@ -86,15 +86,15 @@ test("pair and unlock: refusals, cookie restore, status and frame", async (t) =>
     true,
     "all selected sites are in the guard",
   );
-
   const status = await call(gate.port, TOKENS.agentToken, "status");
   const unlocked = /** @type {Record<string, unknown>} */ (status.json());
   assert.equal(unlocked.state, "unlocked");
-  assert.equal(unlocked.agent, "open");
+  assert.equal(unlocked.agent, "locked", "a restored cookie never opens the agent before Done");
   assert.deepEqual(unlocked.sites, ["alpha", "beta"]);
   assert.match(String(unlocked.expiresAt), /^\d{4}-\d{2}-\d{2}T/);
   assert.match(String(unlocked.fp), /^[0-9a-f]{8}$/);
   assert.equal(unlocked.vault, true);
+  await done(gate, TOKENS);
   const frame = await call(gate.port, TOKENS.phoneToken, "frame");
   assert.equal(frame.status, 200);
   assert.equal(frame.headers["content-type"], "image/jpeg");

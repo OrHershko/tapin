@@ -74,7 +74,8 @@ stateDiagram-v2
 - `unlocking` is internal only: the wire state stays `locked`, concurrent unlocks are
   refused with `403 {"error":"no"}`, and a pairing during launch aborts the unlock.
 - `unlocked` keeps the derived key and the full decrypted profile for merge-on-save. The
-  agent is `open` only when `agentGate` is true (cookies restored at unlock, or Done).
+  agent is `open` only after Done. A restored session sets `loggedIn` for the phone, but it
+  never opens an agent route on its own.
 - `done` saves the vault (merge), counts the press and opens the agent routes.
 - `login` closes the agent routes again (manual credential typing) without touching the
   unlock window.
@@ -135,7 +136,8 @@ node scripts/gen-route-table.mjs
 - The route table is the only source of role/method/state decisions. The phone set, the
   locked-OK set and the pre-unlock set are derived from it.
 - `status` and `close` are the only agent routes that work in every state. All other agent
-  routes answer `403 {"error":"locked"}` until Done or a restored session.
+  routes answer `403 {"error":"locked"}` until Done. A restored session alone is not enough;
+  the owner must always press Done.
 - `click`/`insert` exist only when `agent.input` is on; `cookies`/`storage`/`reqlog`/
   `fetch` exist only when `agent.unsafeCredentialAccess` is on. A disabled route answers
   exactly like an unknown route (`404 {"error":"route"}`).
@@ -169,9 +171,8 @@ When enabled, the scope is ONE site: `startSite` if selected, else the first sel
   belongs to that site.
 - `reqlog` is an in-memory ring of at most 300 request-metadata entries (URL without query,
   query-parameter NAMES, header NAMES, body KEYS). It is never written to disk, never
-  contains header or body values, records nothing until the agent is open (Done or a
-  restored session, matching legacy `loggedIn`), and is cleared at shutdown. This
-  deliberately drops the legacy `dev_log.jsonl`.
+  contains header or body values, records nothing until the owner pressed Done, and is
+  cleared at shutdown. This deliberately drops the legacy `dev_log.jsonl`.
 - `fetch` replays a request from inside the page with `credentials: "include"`, allowlisted
   hosts only, and caps the response body at 20 KB.
 - Startup logs the `securityWarnings` banner when the flag is on.
