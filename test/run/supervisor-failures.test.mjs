@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { readFile } from "node:fs/promises";
 
-import { ConfigError } from "../../src/errors.mjs";
+import { ConfigError, TapinError } from "../../src/errors.mjs";
 import { GATE_STUB, REAL_UI, anyContains, dirEmpty, makeHarness } from "./supervisor-harness.mjs";
 
 /** @param {import("./supervisor-harness.mjs").Harness} h @returns {Promise<void>} */
@@ -30,6 +30,21 @@ test("ui dies after ready -> code 1, reason names ui, run dir emptied", async (t
   assert.ok(await dirEmpty(h.runDir));
 });
 
+test("a child stdout line over the 1 MiB cap fails the stack with STACK_BOOT_FAILED", async (t) => {
+  const started = Date.now();
+  const h = await makeHarness(t, {
+    gateArgs: ["--stdout-flood=2097152"],
+    readyTimeoutMs: 3000,
+  });
+  const res = await h.result;
+  assert.equal(res.code, 1);
+  assert.ok(res.error instanceof TapinError);
+  assert.equal(res.error.code, "STACK_BOOT_FAILED");
+  assert.match(res.error.message, /1048576-byte cap/);
+  assert.ok(Date.now() - started < 2500, "the cap abort must not wait for the ready timeout");
+  assert.ok(await dirEmpty(h.runDir));
+});
+
 test("ready timeout -> precise error naming the child, redacted stderr tail, cleanup", async (t) => {
   const h = await makeHarness(t, { gateArgs: ["--silent"], readyTimeoutMs: 300 });
   const res = await h.result;
@@ -44,7 +59,7 @@ test("ready timeout error redacts the child's stderr tail (no long hex leaks)", 
   const noisy = "ab".repeat(24); // 48 hex chars on the fake gate's stderr
   const h = await makeHarness(t, {
     gateArgs: ["--silent", `--noisy-stderr=${noisy}`],
-    readyTimeoutMs: 300,
+    readyTimeoutMs: 1000,
   });
   const res = await h.result;
   assert.equal(res.code, 1);

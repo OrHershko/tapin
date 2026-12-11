@@ -82,7 +82,7 @@ test("home from the config file is honoured: <default home>/config.json {home: B
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());
-  const { home: homeB } = await makeStack(agent);
+  const { home: homeB } = await makeStack(t, agent);
   const xdg = await mkdtemp(path.join(os.tmpdir(), "tapin-wire-"));
   const defaultHomeDir = path.join(xdg, "tapin"); // XDG_STATE_HOME/tapin is the default home
   await mkdir(defaultHomeDir, { recursive: true });
@@ -96,7 +96,7 @@ test("--config file with a home key redirects the stack lookup (file beats defau
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());
-  const { home: homeB } = await makeStack(agent);
+  const { home: homeB } = await makeStack(t, agent);
   const dir = await mkdtemp(path.join(os.tmpdir(), "tapin-wire-"));
   const cfg = path.join(dir, "c.json");
   await writeFile(cfg, JSON.stringify({ home: homeB }));
@@ -109,7 +109,7 @@ test("explicit --home wins over the config file home", async (t) => {
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());
-  const { home: homeB } = await makeStack(agent);
+  const { home: homeB } = await makeStack(t, agent);
   const dir = await mkdtemp(path.join(os.tmpdir(), "tapin-wire-"));
   const cfg = path.join(dir, "c.json");
   await writeFile(cfg, JSON.stringify({ home: homeB }));
@@ -137,7 +137,7 @@ test("config file in <default home>/config.json is picked up without --config", 
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());
-  const { home: homeB } = await makeStack(agent);
+  const { home: homeB } = await makeStack(t, agent);
   const xdg = await mkdtemp(path.join(os.tmpdir(), "tapin-wire-"));
   const defaultHomeDir = path.join(xdg, "tapin");
   await mkdir(defaultHomeDir, { recursive: true });

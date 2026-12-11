@@ -14,6 +14,7 @@
 import { rm } from "node:fs/promises";
 
 import { removePairLinkFile } from "./links.mjs";
+import { releaseStackLock } from "./lock.mjs";
 import { removeStackFile } from "./stack-file.mjs";
 
 /** @typedef {import("./types.mjs").Ctx} Ctx */
@@ -107,5 +108,7 @@ async function doStop(ctx) {
   await removePairLinkFile(ctx.runDir);
   await removeStackFile(ctx.config.home);
   await rm(ctx.agentTokenFile, { force: true });
+  await releaseStackLock(ctx.runDir, state.lockFd);
+  state.lockFd = null;
   ctx.logger.info("stopped", { reason: state.stopReason });
 }

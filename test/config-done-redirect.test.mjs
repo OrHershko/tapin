@@ -132,6 +132,21 @@ test("custom app schemes and https URLs still work", () => {
   }
 });
 
+test("IPv4-mapped, unspecified IPv6 and trailing-dot localhost spellings are rejected", () => {
+  for (const value of [
+    "https://[::ffff:127.0.0.1]/",
+    "https://[::]/",
+    "https://[::ffff:7f00:1]/",
+    "https://localhost./",
+    "https://foo.localhost./",
+    "https://[::ffff:0.0.0.0]/",
+    "https://[0:0:0:0:0:0:0:1]/",
+    "https://[64:ff9b::127.0.0.1]/",
+  ]) {
+    rejected(value, "non-loopback");
+  }
+});
+
 test("plain http, loopback and host-less targets stay rejected", () => {
   rejected("http://example.com/done", "not allowed");
   rejected("http://localhost:8080/done", "not allowed");

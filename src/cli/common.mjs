@@ -54,6 +54,7 @@ export const EXIT = Object.freeze({ OK: 0, FAILURE: 1, USAGE: 2, TIMEOUT: 3, NO_
  * @property {(sig: string, fn: () => void) => void} [onSignal]
  * @property {(sig: string, fn: () => void) => void} [offSignal]
  * @property {import("../sites/registry.mjs").Registry} [registry]
+ * @property {import("../run/stack-probe.mjs").ProbeDeps} [probeDeps] stack-liveness probe (tests)
  */
 
 /**
@@ -232,18 +233,25 @@ export async function homeFromFlags(flags, env, logger) {
  * @param {NodeJS.ProcessEnv} options.env
  * @param {Io} options.io
  * @param {import("../logger.mjs").Logger} options.logger
- * @returns {Promise<{ home: string, context: import("../mcp/server.mjs").ToolContext } | null>}
+ * @param {boolean} [options.staleOk] Report a removed stale record instead of "no running stack".
+ * @returns {Promise<{ home: string, context: import("../mcp/server.mjs").ToolContext | null, stale?: boolean } | null>}
  */
-export async function requireStack(flags, { env, io, logger }) {
+export async function requireStack(flags, { env, io, logger, staleOk = false }) {
   const home = await homeFromFlags(flags, env, logger);
-  const stack = await readStackFile(home, logger);
+  let stale = false;
+  const stack = await readStackFile(home, logger, {
+    onStale: () => {
+      stale = true;
+    },
+  });
   if (!stack) {
+    if (staleOk && stale) return { home, context: null, stale: true };
     io.stderr(
       `tapin: no running stack (looked for ${stackFilePath(home)}); start one with: tapin start --site <id>\n`,
     );
     return null;
   }
-  return { home, context: createStackContext({ home, logger }) };
+  return { home, context: createStackContext({ home, logger }), stale: false };
 }
 
 /**

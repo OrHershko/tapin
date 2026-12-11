@@ -27,6 +27,7 @@ import {
   writeAgentToken,
 } from "./children.mjs";
 import { buildPairLink, writePairLinkFile } from "./links.mjs";
+import { acquireStackLock, releaseStackLock } from "./lock.mjs";
 import { readStackFile, stackFilePath, writeStackFile } from "./stack-file.mjs";
 import { stopAll } from "./shutdown.mjs";
 import { defaultExec, probeServe, startServe, tailscaleDnsName } from "./tailscale.mjs";
@@ -124,6 +125,8 @@ function createState() {
     secrets: null,
     startedAt: 0,
     pairLinkFile: null,
+    instanceId: "",
+    lockFd: null,
     signalFns: new Map(),
   };
 }
@@ -144,6 +147,7 @@ function resolveCtx(config, siteIds, deps) {
     runDir,
     vaultDir: path.join(config.home, "vault"),
     agentTokenFile: path.join(runDir, "agent.token"),
+    probeDeps: deps.probeDeps ?? {},
     registry: deps.registry,
     onStop: () => Promise.resolve(),
     state: createState(),
@@ -154,26 +158,35 @@ function resolveCtx(config, siteIds, deps) {
 }
 
 /**
- * Preflight: refuse a live stack, prepare dirs, mint secrets, load the registry.
+ * Preflight: take the startup lock, refuse a live stack, prepare dirs, mint secrets and load
+ * the registry. Any failure after the lock was taken releases it again.
  *
  * @param {Ctx} ctx
  * @returns {Promise<{ secrets: Secrets, registry: Registry }>}
  */
 async function preflight(ctx) {
-  const live = await readStackFile(ctx.config.home, ctx.logger);
-  if (live !== null) {
-    throw new UsageError(
-      `a live tapin stack already exists (pid ${live.pid}, ${stackFilePath(ctx.config.home)}); stop it first with: tapin close`,
-    );
-  }
   await mkdir(ctx.runDir, { recursive: true, mode: 0o700 });
   await chmod(ctx.runDir, 0o700);
-  await mkdir(ctx.vaultDir, { recursive: true, mode: 0o700 });
-  await chmod(ctx.vaultDir, 0o700);
-  const secrets = mintSecrets(ctx.rng);
-  assertSecrets(secrets);
-  const registry = ctx.registry ?? loadSitesDir(ctx.config.sitesDir);
-  return { secrets, registry };
+  ctx.state.lockFd = acquireStackLock(ctx.runDir, ctx.probeDeps);
+  try {
+    const live = await readStackFile(ctx.config.home, ctx.logger, ctx.probeDeps);
+    if (live !== null) {
+      throw new UsageError(
+        `a live tapin stack already exists (pid ${live.pid}, ${stackFilePath(ctx.config.home)}); stop it first with: tapin close`,
+      );
+    }
+    await mkdir(ctx.vaultDir, { recursive: true, mode: 0o700 });
+    await chmod(ctx.vaultDir, 0o700);
+    const secrets = mintSecrets(ctx.rng);
+    assertSecrets(secrets);
+    ctx.state.instanceId = ctx.rng(16).toString("hex");
+    const registry = ctx.registry ?? loadSitesDir(ctx.config.sitesDir);
+    return { secrets, registry };
+  } catch (err) {
+    await releaseStackLock(ctx.runDir, ctx.state.lockFd);
+    ctx.state.lockFd = null;
+    throw err;
+  }
 }
 
 /**
@@ -240,13 +253,15 @@ async function bootStack(ctx, secrets, registry) {
     fragment: ctx.config.ui.pairFragment,
   });
   ctx.state.pairLinkFile = await writePairLinkFile(ctx.runDir, link);
+  // Write the token before stack.json: a reader that sees the record must be able to probe it.
+  await writeAgentToken(ctx.agentTokenFile, secrets.agentToken);
   await writeStackFile(ctx.config.home, {
     pid: process.pid,
     agentPort: ctx.state.gatePort,
     agentTokenFile: ctx.agentTokenFile,
     startedAt: new Date(ctx.now()).toISOString(),
+    instanceId: ctx.state.instanceId,
   });
-  await writeAgentToken(ctx.agentTokenFile, secrets.agentToken);
   ctx.print(`READY pair_link_file=${ctx.state.pairLinkFile}`);
   ctx.logger.info("stack ready", {
     pairLinkFile: ctx.state.pairLinkFile,

@@ -24,6 +24,7 @@ import { createAgentClient } from "./client.mjs";
 import {
   createDispatcher,
   INVALID_PARAMS,
+  INVALID_REQUEST,
   negotiateProtocolVersion,
   RpcError,
   validateArgs,
@@ -73,16 +74,25 @@ function defaultSleep(ms) {
  * @param {number} [options.timeoutMs]
  * @param {() => number} [options.now]
  * @param {(ms: number) => Promise<void>} [options.sleep]
+ * @param {import("../run/stack-probe.mjs").ProbeDeps} [options.probeDeps] Probe injection (tests).
  * @returns {ToolContext}
  */
-export function createStackContext({ home, logger, fetch: fetchImpl, timeoutMs, now, sleep }) {
+export function createStackContext({
+  home,
+  logger,
+  fetch: fetchImpl,
+  timeoutMs,
+  now,
+  sleep,
+  probeDeps,
+}) {
   const log = logger ?? createLogger({ level: "warn" });
   return {
     logger: log,
     now: now ?? Date.now,
     sleep: sleep ?? defaultSleep,
     getClient: async () => {
-      const stack = await readStackFile(home, log);
+      const stack = await readStackFile(home, log, probeDeps);
       if (!stack) {
         throw new TapinError(`no running stack (missing or stale ${stackFilePath(home)})`, {
           code: "NO_STACK",
@@ -97,6 +107,9 @@ export function createStackContext({ home, logger, fetch: fetchImpl, timeoutMs, 
     },
   };
 }
+
+/** Maximum accepted MCP stdin line length (R2-11); longer lines answer -32600 unparsed. */
+export const MAX_MCP_LINE_BYTES = 8 * 1024 * 1024;
 
 /**
  * @param {unknown} params
@@ -155,18 +168,22 @@ async function onToolsCall(params, context) {
  * @returns {{ requestHandlers: Record<string, (params: unknown) => unknown>, notificationHandlers: Record<string, (params: unknown) => void> }}
  */
 export function createMcpHandlers({ context, logger, serverInfo }) {
+  /** @type {Record<string, (params: unknown) => unknown>} */
+  const handlers = {
+    initialize: (params) => onInitialize(params, serverInfo),
+    ping: () => ({}),
+    "tools/list": () => ({ tools: listTools() }),
+    "tools/call": (params) => onToolsCall(params, context),
+  };
+  /** @type {Record<string, (params: unknown) => void>} */
+  const notifications = {
+    "notifications/initialized": () => {
+      logger.debug("client initialized");
+    },
+  };
   return {
-    requestHandlers: {
-      initialize: (params) => onInitialize(params, serverInfo),
-      ping: () => ({}),
-      "tools/list": () => ({ tools: listTools() }),
-      "tools/call": (params) => onToolsCall(params, context),
-    },
-    notificationHandlers: {
-      "notifications/initialized": () => {
-        logger.debug("client initialized");
-      },
-    },
+    requestHandlers: Object.assign(Object.create(null), handlers),
+    notificationHandlers: Object.assign(Object.create(null), notifications),
   };
 }
 
@@ -207,6 +224,20 @@ export function startMcpServer({
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     let queue = Promise.resolve();
     rl.on("line", (line) => {
+      if (Buffer.byteLength(line, "utf8") > MAX_MCP_LINE_BYTES) {
+        const error = {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: INVALID_REQUEST,
+            message: `Invalid request: line exceeds the ${MAX_MCP_LINE_BYTES}-byte cap`,
+          },
+        };
+        queue = queue.then(() => {
+          output.write(`${JSON.stringify(error)}\n`);
+        });
+        return;
+      }
       const text = line.trim();
       if (!text) return;
       queue = queue

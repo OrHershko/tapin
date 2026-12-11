@@ -20,6 +20,16 @@ tapin start (supervisor, foreground, owns the terminal)
 ```
 
 - Children are spawned with `child_process.spawn(process.execPath, [<main.mjs>], { stdio: ["pipe","pipe","pipe"] })`.
+- Before anything is spawned, `tapin start` takes the release-style `<home>/run/stack.lock`
+  (0600, pid content published atomically by temp file + hard link, fd kept open) so two
+  concurrent starts cannot share one home and vault. A second start that finds the lock checks
+  whether the recorded pid is a live tapin supervisor: live → usage error naming the pid, stale
+  → remove and retry once. The lock is removed together with the other run files on every stop
+  path.
+- A recorded stack is live only if its pid is a tapin supervisor **and** the gate answers
+  `GET /<token>/status` with the documented shape within 500 ms. A dead pid, a recycled pid or
+  a stranger port is a stale record: `tapin start` proceeds and `tapin close` removes it and
+  prints `nothing to close` (exit 0). The token is never sent before the process identity check.
 - **Secrets never travel in argv or env.** The supervisor writes ONE line of JSON (the boot
   message) plus `\n` to each child's stdin and keeps the pipe open. stdin EOF means the
   supervisor died, and the child shuts down by itself and exits.
@@ -29,7 +39,8 @@ tapin start (supervisor, foreground, owns the terminal)
 - Child stdout: JSON lines only — `{"event":"ready","port":n}` once listening on 127.0.0.1,
   `{"event":"paired","count":n}` (UI only, see below), `{"event":"stopped","reason":...}`
   before exit. stderr: logger JSON lines. Exit codes: 0 clean, 2 invalid boot message,
-  1 runtime failure.
+  1 runtime failure. One stdout line is capped at 1 MiB: a child that writes more without a
+  newline fails with `STACK_BOOT_FAILED` (the buffered bytes are dropped, never accumulated).
 - `uiHosts` (PLAN §5.7): for `remote.mode="tailscale-serve"` the tailscale DNS name with and
   without the serve port (`<dns>:<servePort>`, plus bare `<dns>` when the port is 443); for
   `mode="none"` the loopback hosts `127.0.0.1:<ui.port>` and `localhost:<ui.port>`; always
@@ -44,7 +55,7 @@ sequenceDiagram
     participant G as gate child
     participant U as ui child
     participant T as tailscale serve
-    S->>S: loadConfig (flags>env>file), validate sites, refuse LIVE stack (UsageError)
+    S->>S: loadConfig (flags>env>file), validate sites, take run/stack.lock, refuse LIVE stack (UsageError)
     S->>S: mint agentToken/phoneToken/pairKey (crypto.randomBytes)
     S->>G: spawn, write boot line to stdin (one JSON line, kept open)
     G-->>S: {"event":"ready","port":gatePort}   (timeout 20 s, else precise redacted error)
@@ -64,7 +75,7 @@ sequenceDiagram
     opt tailscale-serve
         S->>T: kill serve child; tailscale serve --https=<servePort> off
     end
-    S->>S: rm run/pair_link.txt, run/stack.json, run/agent.token
+    S->>S: rm run/pair_link.txt, run/stack.json, run/agent.token, run/stack.lock
     S-->>S: exit with the stack's exit code
 ```
 
@@ -89,20 +100,27 @@ honours `--home` / `home` from the config file.
 
 ## Files written (all under `<home>/run`, dir mode 0700)
 
-| file                | mode         | content                                                                                                                                                        | removed at shutdown |
-| ------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `run/pair_link.txt` | 0600, atomic | `<baseUrl>/?k=<pairKey>[#<ui.pairFragment>]` + `\n` — **the only place the pair key exists**; never printed or logged, only its path appears on the READY line | yes                 |
-| `run/stack.json`    | 0600, atomic | `{pid, agentPort, agentTokenFile, startedAt}` — never the token itself (enforced by `src/run/stack-file.mjs`)                                                  | yes                 |
-| `run/agent.token`   | 0600, atomic | the agent token + `\n` (read fresh by clients on every request)                                                                                                | yes                 |
+| file                | mode         | content                                                                                                                                                                   | removed at shutdown |
+| ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `run/pair_link.txt` | 0600, atomic | `<baseUrl>/?k=<pairKey>[#<ui.pairFragment>]` + `\n` — **the only place the pair key exists**; never printed or logged, only its path appears on the READY line            | yes                 |
+| `run/stack.json`    | 0600, atomic | `{pid, agentPort, agentTokenFile, startedAt, instanceId}` — never the token itself (enforced by `src/run/stack-file.mjs`); `instanceId` is a fresh 16-byte hex id per run | yes                 |
+| `run/agent.token`   | 0600, atomic | the agent token + `\n` (read fresh by clients on every request)                                                                                                           | yes                 |
+| `run/stack.lock`    | 0600, held   | one-line pid of the supervisor holding the start lock; removed on every stop path                                                                                         | yes                 |
 
-Stale files of a hard-killed previous run are replaced on start. A **live** stack (stack.json
-whose pid is alive) makes `tapin start` refuse with exit 2.
+Stale files of a hard-killed previous run are replaced on start. A recorded stack is **live**
+only when its pid looks like a tapin supervisor **and** `GET /<token>/status` answers the
+documented shape within 500 ms. A live pid that fails the check (recycled pid, stranger port,
+wrong token) is removed with `nothing to close`; a dead pid counts as no stack and the next
+start replaces the record. Stale run files are deleted only when they resolve inside
+`<home>/run`.
 
 ## Failure modes and what the supervisor does
 
 | failure                                                | detection                                                                                        | supervisor action                                                                |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| live stack already running                             | `readStackFile` before anything is spawned                                                       | `UsageError`, exit 2, nothing started                                            |
+| live stack already running                             | `stack.lock` holder + pid identity + authenticated status probe before anything is spawned       | `UsageError` naming the pid, exit 2, nothing started                             |
+| dead-pid stack record                                  | `readStackFile` pid check                                                                        | counts as no stack; the next start replaces it                                   |
+| live-but-unverified record / stale lock                | pid is not a tapin supervisor, status probe fails or lock pid is dead                            | one warning, delete the record inside `run/`, continue                           |
 | bad config file / env / flag                           | `loadConfig` in every command                                                                    | `ConfigError` message + path, exit 2                                             |
 | unknown site id                                        | registry `get(id)`                                                                               | `UsageError` listing known ids, exit 2                                           |
 | tailscale not running / MagicDNS off / HTTPS certs off | `tailscale status --json` (`Self`, `BackendState`, `Self.Online`, `Self.DNSName`, `CertDomains`) | `ConfigError` with a precise reason, exit 2, nothing spawned                     |
@@ -119,8 +137,8 @@ Stop-all is idempotent and coalesces concurrent triggers: POST close to the gate
 token (2.5 s timeout) so the vault is saved before the browser closes, wait ≤ 10 s for the
 children to exit, end their stdin and kill the rest, run `tailscale serve --https=<servePort>
 off` (also on every exit path, so the port can never forward to something else later), then
-remove `pair_link.txt`, `stack.json` and `agent.token`. After every exit path the run dir is
-empty.
+remove `pair_link.txt`, `stack.json`, `agent.token` and `stack.lock`. After every exit path the
+run dir is empty.
 
 ## Pair-window watch (addition to PLAN §5.7 — for the controller to fold back)
 

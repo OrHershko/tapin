@@ -155,7 +155,14 @@ function readEnvLayer(env) {
   /** @type {Record<string, unknown>} */
   const out = {};
   for (const [name, raw] of Object.entries(env)) {
-    if (!name.startsWith("TAPIN_") || name === "TAPIN_CONFIG" || !raw) continue;
+    if (
+      !name.startsWith("TAPIN_") ||
+      name === "TAPIN_CONFIG" ||
+      name === "TAPIN_LOG_LEVEL" ||
+      !raw
+    ) {
+      continue;
+    }
     const entry = BY_ENV.get(name);
     if (!entry) {
       if (SECRET_KEY_RE.test(name)) {

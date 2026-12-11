@@ -167,6 +167,154 @@ test("every forbidden host string is rejected in any regex field", () => {
   }
 });
 
+/**
+ * Every host string a site pattern must never match (PLAN §5.2): RFC1918, CGNAT, link-local,
+ * loopback, unspecified and broadcast IPv4, plus IPv6 loopback/ULA/link-local/mapped forms.
+ * The schema checks both the raw host and the `https://<host>/` origin form.
+ */
+const IPV4_SAMPLES = [
+  "10.0.0.0",
+  "10.0.0.1",
+  "10.1.2.3",
+  "10.20.30.40",
+  "10.255.255.255",
+  "172.16.0.0",
+  "172.16.0.1",
+  "172.17.0.1",
+  "172.20.30.40",
+  "172.29.19.20",
+  "172.31.255.255",
+  "192.168.0.0",
+  "192.168.0.1",
+  "192.168.5.5",
+  "192.168.255.255",
+  "100.64.0.0",
+  "100.64.0.1",
+  "100.100.1.1",
+  "100.127.255.255",
+  "169.254.0.0",
+  "169.254.0.1",
+  "169.254.169.254",
+  "169.254.255.255",
+  "127.0.0.0",
+  "127.0.0.1",
+  "127.0.0.2",
+  "127.1.2.3",
+  "127.255.255.255",
+  "0.0.0.0",
+  "0.1.2.3",
+  "0.255.255.255",
+  "255.255.255.255",
+];
+
+const IPV6_SAMPLES = [
+  "::",
+  "0:0:0:0:0:0:0:0",
+  "::1",
+  "0:0:0:0:0:0:0:1",
+  "fc00::",
+  "fc00::1",
+  "fd12:3456:789a::1",
+  "fdff:ffff::1",
+  "fe80::",
+  "fe80::1",
+  "febf::1",
+  "::ffff:127.0.0.1",
+  "::ffff:7f00:1",
+  "::ffff:192.168.1.1",
+  "::ffff:10.0.0.1",
+  "::127.0.0.1",
+];
+
+/**
+ * @param {string} host
+ * @returns {string} The URL origin form of the host (IPv6 gets brackets).
+ */
+function originOf(host) {
+  if (host.startsWith("[")) return `https://${host}/`;
+  return host.includes(":") ? `https://[${host}]/` : `https://${host}/`;
+}
+
+/** @param {string} text @returns {string} */
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const FORBIDDEN_CORPUS = [
+  ...new Set(
+    [...IPV4_SAMPLES, ...IPV6_SAMPLES, ...IPV6_SAMPLES.map((h) => `[${h}]`)].flatMap((host) => [
+      host,
+      originOf(host),
+    ]),
+  ),
+];
+
+test("private IP literal patterns are rejected in every field, raw host and origin form", () => {
+  for (const host of FORBIDDEN_CORPUS) {
+    const pattern = `^${escapeRegex(host)}$`;
+    for (const field of ["hosts", "family", "ssoHosts"]) {
+      assert.throws(
+        () => validateSite(set(field, [pattern])(base())),
+        (e) =>
+          e instanceof ConfigError && e.message.includes(`${field} regex must not match "${host}"`),
+        `${field} ${pattern}`,
+      );
+    }
+  }
+});
+
+test("private IP range patterns (not just exact addresses) are rejected", () => {
+  const ranges = [
+    "^10\\.\\d+\\.\\d+\\.\\d+$",
+    "^172\\.(?:1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+$",
+    "^192\\.168\\.\\d+\\.\\d+$",
+    "^100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.\\d+\\.\\d+$",
+    "^169\\.254\\.\\d+\\.\\d+$",
+    "^127\\.\\d+\\.\\d+\\.\\d+$",
+    "^0\\.\\d+\\.\\d+\\.\\d+$",
+  ];
+  for (const pattern of ranges) {
+    assert.throws(
+      () => validateSite(set("hosts", [pattern])(base())),
+      (e) => e instanceof ConfigError && e.message.includes("must not match"),
+      pattern,
+    );
+  }
+});
+
+test("control characters in label/notes are rejected with the site file path", () => {
+  const where = "/tmp/sites/bad-control.json";
+  const bad = [
+    ["label", "A\nB"],
+    ["label", "A\u0007B"],
+    ["label", "A\u007fB"],
+    ["label", "A\u0085B"],
+    ["notes", "line\nbreak"],
+    ["notes", "bell\u0007"],
+  ];
+  for (const [field, value] of bad) {
+    assert.throws(
+      () => validateSite(set(field, value)(base()), where),
+      (e) =>
+        e instanceof ConfigError &&
+        e.message.includes(where) &&
+        e.message.includes(field) &&
+        e.message.includes("control character"),
+      `${field} ${JSON.stringify(value)}`,
+    );
+  }
+});
+
+test("normal Unicode labels and notes (imported from locales) are still accepted", () => {
+  const labels = ["GitHub", "Café ☕", "日本語", "A B", "emoji 🚀", "a-b_c.d"];
+  for (const label of labels) {
+    const site = validateSite(set("label", label)(base()));
+    assert.equal(site.label, label);
+  }
+  const notes = "A note with accents, CJK 日本語 and an emoji 🚀.";
+  assert.equal(validateSite(set("notes", notes)(base())).notes, notes);
+});
+
 test("a regex matching localhost via a wildcard is rejected too", () => {
   assert.throws(
     () => validateSite(set("hosts", ["^.*localhost$"])(base())),

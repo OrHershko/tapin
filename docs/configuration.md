@@ -65,6 +65,10 @@ Notes on the columns:
   `agent.unsafeCredentialAccess` → `TAPIN_AGENT_UNSAFE_CREDENTIAL_ACCESS`. Any other `TAPIN_*`
   variable is an error. `TAPIN_HOME` and `TAPIN_CONFIG` select the home and config file
   themselves. `TAPIN_SITES_DIR` overrides the sites directory.
+- `TAPIN_LOG_LEVEL` is the CLI's own verbosity switch (`debug`, `info`, `warn`, `error`;
+  default `warn`). It is accepted by the config loader (like `TAPIN_CONFIG`) but is not a
+  config-file key and has no flag; it only affects the logger that `src/cli/common.mjs` builds
+  for the command, on stderr.
 - CLI flags beyond the table: `--config <file>` (config file path) and `--site <id>[,<id>]`
   (site selection for `tapin start`) are command-level and set no config key.
 - Relative `home`/`sitesDir` from a config file resolve against the config file's directory,
@@ -83,8 +87,8 @@ The home directory (default when `home` is `null`, `defaultHome()` in `src/confi
 Under the home: `vault/` (mode 0700) holds the encrypted session store — `profile.vault`
 (AES-256-GCM, AAD tag `profile`), `totp.enc` (its own scrypt salt), `passkey.enc` (plain-JSON
 passkey wrap), `lockout.json` — plus `.bak` backups of vault writes; `run/` (mode 0700) holds
-`pair_link.txt`, `stack.json` and `agent.token` (all 0600) while a stack runs and is empty
-after shutdown. See `docs/architecture.md` and `docs/threat-model.md`.
+`pair_link.txt`, `stack.json`, `agent.token` and `stack.lock` (all 0600) while a stack runs and
+is empty after shutdown. See `docs/architecture.md` and `docs/threat-model.md`.
 
 ## Agent capability flags
 

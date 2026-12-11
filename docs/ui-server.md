@@ -64,13 +64,15 @@ No other route is proxied. In particular `snap`, `text`, `probe`, `cookies`, `st
 `fetch`, `nav`, `close`, `pair` and `unlock-vaultkey` are not reachable through the UI
 server, even with a session.
 
-`config.doneRedirect` is validated when the config loads (`src/config.mjs`): it must be a
-parseable URL of at most 2048 characters with no userinfo and no whitespace or control
-characters, and executable, browser-internal and non-web schemes (`javascript:`, `data:`,
-`blob:`, `file:`, `about:`, `chrome:`, `chrome-extension:`, `edge:`, `brave:`,
-`moz-extension:`, `resource:`, `view-source:`, `vbscript:`, `ftp:`, `ftps:`, `ws:`, `wss:`,
-`intent:`, `mailto:`, `tel:`, `sms:`) are refused. Other schemes (for example
-`myapp://done`) and plain `http`/`https` URLs, including `http://localhost`, are allowed.
+`config.doneRedirect` is validated when the config loads (`src/config.mjs` →
+`src/config-redirect.mjs`): it must be a parseable URL of at most 2048 characters with no
+userinfo and no whitespace or control characters, a host that is present and **not** loopback
+(no `localhost`/`*.localhost`, `127.0.0.0/8`, `::`, `::1` or IPv4-mapped loopback), and no
+executable, browser-internal or plain-text scheme (`javascript:`, `data:`, `blob:`, `file:`,
+`about:`, `chrome:`, `chrome-extension:`, `edge:`, `brave:`, `moz-extension:`, `resource:`,
+`view-source:`, `vbscript:`, `ftp:`, `ftps:`, `http:`, `ws:`, `wss:`, `intent:`, `mailto:`,
+`tel:`, `sms:`) is refused. Custom app schemes (for example `myapp://done`) and public
+`https://` URLs are allowed.
 The phone client opens the value after Done; `/finish` re-checks it before redirecting.
 
 ### Host, Sec-Fetch, Origin and body checks

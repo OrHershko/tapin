@@ -23,6 +23,9 @@ export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 export const INTERNAL_ERROR = -32603;
 
+/** Longest accepted JSON-RPC id (string or numeric form); longer ids are -32600. */
+export const MAX_ID_LENGTH = 256;
+
 /**
  * A JSON-RPC error that handlers throw to answer with a specific code.
  */
@@ -117,12 +120,20 @@ function parseLine(line) {
 }
 
 /**
+ * @param {unknown} id
+ * @returns {boolean} True for a JSON-RPC id: a finite number or a string of at most 256 chars.
+ */
+export function isValidId(id) {
+  if (typeof id === "number") return Number.isFinite(id) && String(id).length <= MAX_ID_LENGTH;
+  return typeof id === "string" && id.length <= MAX_ID_LENGTH;
+}
+
+/**
  * @param {Record<string, unknown>} record
  * @returns {string | number | null} The id when it is a valid JSON-RPC id, else null.
  */
 function idOf(record) {
-  const id = record.id;
-  return typeof id === "string" || typeof id === "number" ? id : null;
+  return isValidId(record.id) ? /** @type {string | number} */ (record.id) : null;
 }
 
 /**
@@ -139,6 +150,13 @@ function invalidShape(msg) {
   }
   if (typeof record.method !== "string") {
     return errorResponse(idOf(record), INVALID_REQUEST, "Invalid request: method must be a string");
+  }
+  if (Object.hasOwn(record, "id") && !isValidId(record.id)) {
+    return errorResponse(
+      null,
+      INVALID_REQUEST,
+      `Invalid request: id must be a string or number of at most ${MAX_ID_LENGTH} characters`,
+    );
   }
   return null;
 }
@@ -159,7 +177,9 @@ export function createDispatcher(options) {
    * @returns {Promise<void>}
    */
   async function runNotification(method, params) {
-    const handler = notificationHandlers[method];
+    const handler = Object.hasOwn(notificationHandlers, method)
+      ? notificationHandlers[method]
+      : undefined;
     if (!handler) return;
     try {
       await handler(params);
@@ -178,7 +198,7 @@ export function createDispatcher(options) {
    * @returns {Promise<JsonRpcResponse>}
    */
   async function runRequest(id, method, params) {
-    const handler = requestHandlers[method];
+    const handler = Object.hasOwn(requestHandlers, method) ? requestHandlers[method] : undefined;
     if (!handler) return errorResponse(id, METHOD_NOT_FOUND, `Method not found: ${method}`);
     try {
       const result = await handler(params);
@@ -300,11 +320,11 @@ function collectObjectErrors(schema, value, path, errors) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return;
   const obj = /** @type {Record<string, unknown>} */ (value);
   for (const req of schema.required ?? []) {
-    if (!(req in obj)) errors.push(`${path}: missing required property "${req}"`);
+    if (!Object.hasOwn(obj, req)) errors.push(`${path}: missing required property "${req}"`);
   }
   const props = schema.properties ?? {};
   for (const [key, entry] of Object.entries(obj)) {
-    if (props[key]) collectErrors(props[key], entry, `${path}.${key}`, errors);
+    if (Object.hasOwn(props, key)) collectErrors(props[key], entry, `${path}.${key}`, errors);
     else if (schema.additionalProperties === false)
       errors.push(`${path}: unknown property "${key}"`);
   }

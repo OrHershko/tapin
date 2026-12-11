@@ -88,16 +88,37 @@ test("tapin start --ui-port abc -> exit 2 ConfigError", async () => {
 
 test("tapin start with a LIVE stack in <home>/run -> exit 2 UsageError, nothing started", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "tapin-start-"));
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  await mkdir(path.join(home, "run"), { recursive: true });
+  await writeFile(path.join(home, "run", "agent.token"), "ab".repeat(24) + "\n", {
+    mode: 0o600,
+  });
   await writeStackFile(home, {
     pid: process.pid,
     agentPort: 9340,
     agentTokenFile: path.join(home, "run", "agent.token"),
     startedAt: new Date().toISOString(),
   });
-  const res = await runCli(["start", "--site", "example", "--home", home]);
-  assert.equal(res.code, 2);
-  assert.ok(res.stderr.includes("live tapin stack already exists"), res.stderr);
-  assert.equal(res.stdout, "");
+  /** @type {string[]} */
+  const out = [];
+  /** @type {string[]} */
+  const err = [];
+  const code = await startRun(["--site", "example", "--home", home], {
+    env: {},
+    io: { stdout: (text) => out.push(text), stderr: (text) => err.push(text) },
+    logger: createLogger({ level: "debug", sink: () => {} }),
+    probeDeps: {
+      isTapinProcess: () => true,
+      fetch: async () =>
+        new Response(JSON.stringify({ state: "locked", agent: "locked", doneCount: 0 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    },
+  });
+  assert.equal(code, 2, `stderr=${err.join("")}`);
+  assert.ok(err.join("").includes("live tapin stack already exists"), err.join(""));
+  assert.equal(out.join(""), "");
 });
 
 test("tapin start when the gate child dies before ready -> exit 1, names gate, run dir cleaned", async () => {

@@ -16,6 +16,13 @@ import { writeStackFile } from "../../src/run/stack-file.mjs";
 
 /** Absolute path of the CLI entry point. */
 export const CLI_PATH = fileURLToPath(new URL("../../src/cli/index.mjs", import.meta.url));
+/**
+ * A live process whose basename starts with "tapin-", so the stack liveness identity check
+ * treats it as the recorded supervisor. It answers nothing itself; the fake agent does.
+ */
+const SUPERVISOR_STUB = fileURLToPath(
+  new URL("../fixtures/tapin-supervisor-stub.mjs", import.meta.url),
+);
 
 /**
  * @typedef {object} CliHandle
@@ -100,20 +107,33 @@ export async function waitLine(handle, pred, ms = 5000) {
 }
 
 /**
- * Create a temp home whose run/stack.json points at the fake agent (pid = this test process).
+ * Create a temp home whose run/stack.json points at the fake agent. The recorded pid is a
+ * spawned tapin-looking supervisor stub (killed when the test ends).
  *
+ * @param {import("node:test").TestContext} t
  * @param {import("../mcp/fake-agent.mjs").FakeAgent} agent
- * @returns {Promise<{ home: string, tokenFile: string }>}
+ * @returns {Promise<{ home: string, tokenFile: string, pid: number }>}
  */
-export async function makeStack(agent) {
+export async function makeStack(t, agent) {
   const home = await mkdtemp(path.join(os.tmpdir(), "tapin-cli-"));
   const tokenFile = path.join(home, "agent.token");
   await writeFile(tokenFile, `${agent.token}\n`, { mode: 0o600 });
+  const supervisor = spawn(process.execPath, [SUPERVISOR_STUB], {
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  t.after(() => {
+    try {
+      supervisor.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  });
+  if (supervisor.pid === undefined) throw new Error("supervisor stub has no pid");
   await writeStackFile(home, {
-    pid: process.pid,
+    pid: supervisor.pid,
     agentPort: agent.port,
     agentTokenFile: tokenFile,
     startedAt: new Date().toISOString(),
   });
-  return { home, tokenFile };
+  return { home, tokenFile, pid: supervisor.pid };
 }

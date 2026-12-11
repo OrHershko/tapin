@@ -69,6 +69,7 @@ function supervisorDeps(options, logger, io) {
     onSignal: options.onSignal,
     offSignal: options.offSignal,
     registry: options.registry,
+    probeDeps: options.probeDeps,
   };
 }
 

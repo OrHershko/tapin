@@ -10,10 +10,11 @@
  *   `READY pair_link_file=<path>` reaches stdout/logs (I9).
  */
 
-import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { ConfigError } from "../errors.mjs";
+import { writePrivateFile } from "./file-write.mjs";
 import { HEX_SECRET_RE } from "./tokens.mjs";
 
 const FRAGMENT_RE = /^[A-Za-z0-9._~-]{1,64}$/;
@@ -72,11 +73,7 @@ export async function writePairLinkFile(runDir, link) {
   }
   await mkdir(runDir, { recursive: true, mode: 0o700 });
   const file = pairLinkFilePath(runDir);
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, `${link}\n`, { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, file);
-  await chmod(file, 0o600);
+  await writePrivateFile(file, `${link}\n`);
   return file;
 }
 

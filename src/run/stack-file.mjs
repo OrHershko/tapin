@@ -13,11 +13,16 @@
  *   platform default state dir.
  */
 
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { TapinError } from "../errors.mjs";
+import { writePrivateFile } from "./file-write.mjs";
+import { probeStack, removeStaleRunFiles } from "./stack-probe.mjs";
+
+export { probeStack };
+export { isTapinProcess } from "./stack-probe.mjs";
 
 /**
  * Shape of `<home>/run/stack.json` (PLAN §5.6).
@@ -27,10 +32,14 @@ import { TapinError } from "../errors.mjs";
  * @property {number} agentPort Port of the gate (agent) HTTP server on 127.0.0.1.
  * @property {string} agentTokenFile Absolute path of the file holding the agent token.
  * @property {string} startedAt ISO timestamp of when the stack was started.
+ * @property {string} [instanceId] 32 lowercase hex chars, one per supervisor run.
  */
 
-/** Keys a written stack record must have, exactly (a token value here would be a leak). */
+/** Keys a written stack record must have (a token value here would be a leak). */
 const STACK_KEYS = ["agentPort", "agentTokenFile", "pid", "startedAt"];
+/** Optional keys an existing record may carry. */
+const STACK_OPTIONAL_KEYS = ["instanceId"];
+const INSTANCE_ID_RE = /^[0-9a-f]{32}$/;
 
 /**
  * @param {unknown} err
@@ -105,6 +114,16 @@ function checkStartedAt(value) {
 }
 
 /**
+ * @param {unknown} value
+ * @throws {TapinError}
+ */
+function checkInstanceId(value) {
+  if (value !== undefined && (typeof value !== "string" || !INSTANCE_ID_RE.test(value))) {
+    throw badRecord("instanceId must be 32 lowercase hex chars");
+  }
+}
+
+/**
  * @param {unknown} record
  * @returns {StackFile}
  * @throws {TapinError} When the record is not a valid stack descriptor or carries a token.
@@ -118,15 +137,22 @@ function assertStackRecord(record) {
       code: "STACK_RECORD_FORBIDDEN_FIELD",
     });
   }
-  const keys = Object.keys(record).sort();
-  if (keys.join(",") !== STACK_KEYS.join(",")) {
-    throw badRecord(`stack record must have exactly the keys ${STACK_KEYS.join(", ")}`);
+  const allowed = new Set([...STACK_KEYS, ...STACK_OPTIONAL_KEYS]);
+  const keys = Object.keys(record);
+  for (const key of keys) {
+    if (!allowed.has(key)) {
+      throw badRecord(`stack record must have only the keys ${[...allowed].join(", ")}`);
+    }
+  }
+  for (const key of STACK_KEYS) {
+    if (!Object.hasOwn(record, key)) throw badRecord(`stack record is missing "${key}"`);
   }
   const r = /** @type {Record<string, unknown>} */ (record);
   checkPid(r.pid);
   checkPort(r.agentPort);
   checkTokenFile(r.agentTokenFile);
   checkStartedAt(r.startedAt);
+  checkInstanceId(r.instanceId);
   return /** @type {StackFile} */ (record);
 }
 
@@ -156,10 +182,7 @@ export async function writeStackFile(home, record) {
   const dir = runDirPath(home);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
-  const tmp = path.join(dir, `stack.json.${process.pid}.tmp`);
-  await writeFile(tmp, `${JSON.stringify(clean, null, 2)}\n`, { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, stackFilePath(home));
+  await writePrivateFile(stackFilePath(home), `${JSON.stringify(clean, null, 2)}\n`);
 }
 
 /**
@@ -181,16 +204,12 @@ export function isPidAlive(pid) {
 }
 
 /**
- * Read and validate the stack descriptor; returns null when it is missing, malformed or stale.
- *
- * @param {string} home Tapin home directory.
- * @param {import("../logger.mjs").Logger} [logger] Optional logger for the null reasons.
- * @returns {Promise<StackFile | null>}
+ * @param {string} home
+ * @returns {Promise<string | null>} File contents, or null when the file does not exist.
  */
-export async function readStackFile(home, logger) {
-  let raw;
+async function readStackText(home) {
   try {
-    raw = await readFile(stackFilePath(home), "utf8");
+    return await readFile(stackFilePath(home), "utf8");
   } catch (err) {
     if (
       err &&
@@ -202,6 +221,15 @@ export async function readStackFile(home, logger) {
     }
     throw err;
   }
+}
+
+/**
+ * @param {string} raw
+ * @param {string} home
+ * @param {import("../logger.mjs").Logger} [logger]
+ * @returns {StackFile | null}
+ */
+function parseStackText(raw, home, logger) {
   let parsed;
   try {
     parsed = JSON.parse(raw);
@@ -215,6 +243,37 @@ export async function readStackFile(home, logger) {
   }
   if (!isPidAlive(parsed.pid)) {
     logger?.debug("stack file is stale: pid is not alive", { pid: parsed.pid });
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * Read and validate the stack descriptor; returns null when it is missing, malformed, dead
+ * (no such pid) or stale (the pid is alive but is not the recorded tapin gate).
+ *
+ * A stale record is removed together with `agent.token`/`pair_link.txt` inside `<home>/run`
+ * after one warning; files outside that directory are never touched.
+ *
+ * @param {string} home Tapin home directory.
+ * @param {import("../logger.mjs").Logger} [logger] Optional logger for the null reasons.
+ * @param {import("./stack-probe.mjs").ProbeDeps} [deps] Injectable fetch/clock/identity (tests).
+ * @returns {Promise<StackFile | null>}
+ */
+export async function readStackFile(home, logger, deps = {}) {
+  const raw = await readStackText(home);
+  if (raw === null) return null;
+  const parsed = parseStackText(raw, home, logger);
+  if (parsed === null) return null;
+  const probe = await probeStack(parsed, deps);
+  if (!probe.live) {
+    logger?.warn("stale tapin stack record removed", {
+      reason: probe.reason ?? "liveness probe failed",
+      path: stackFilePath(home),
+      elapsedMs: probe.elapsedMs,
+    });
+    await removeStaleRunFiles(home, parsed, stackFilePath(home));
+    deps.onStale?.(probe.reason ?? "liveness probe failed");
     return null;
   }
   return parsed;

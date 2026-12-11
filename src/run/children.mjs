@@ -11,13 +11,15 @@
  *   (addition to §5.7, documented in docs/supervisor.md).
  */
 
-import { chmod, rename, writeFile } from "node:fs/promises";
-
 import { TapinError } from "../errors.mjs";
 import { redactText } from "../logger.mjs";
+import { writePrivateFile } from "./file-write.mjs";
 
 /** @typedef {import("./types.mjs").Ctx} Ctx */
 /** @typedef {import("./types.mjs").State} State */
+
+/** Maximum bytes buffered for one child stdout line (R2-11); exceeding it stops the stack. */
+export const MAX_CHILD_LINE_BYTES = 1024 * 1024;
 
 /**
  * @typedef {object} ChildRec
@@ -28,6 +30,7 @@ import { redactText } from "../logger.mjs";
  * @property {(port: number) => void} resolveReady
  * @property {(err: Error) => void} rejectReady
  * @property {boolean} readySettled
+ * @property {boolean} lineOverflow True once an over-cap stdout line was rejected.
  * @property {{ code: number | null, sig: string | null } | null} exited
  */
 
@@ -141,6 +144,49 @@ export function handleChildLine(ctx, rec, line) {
 }
 
 /**
+ * Fail a child whose stdout produced a line above the cap, dropping the buffered bytes first.
+ * @param {Ctx} ctx
+ * @param {ChildRec} rec
+ * @returns {void}
+ */
+function rejectOversizedLine(ctx, rec) {
+  if (rec.lineOverflow) return;
+  rec.lineOverflow = true;
+  const reason = `stdout line exceeds the ${MAX_CHILD_LINE_BYTES}-byte cap`;
+  const err = new TapinError(`child "${rec.name}" ${reason}`, { code: "STACK_BOOT_FAILED" });
+  if (!rec.readySettled) {
+    rec.readySettled = true;
+    rec.rejectReady(err);
+  }
+  ctx.onStop(`${rec.name} ${reason}`, 1);
+}
+
+/**
+ * Wire the child's stdout: one JSON event per line, with the line-size cap.
+ * @param {Ctx} ctx
+ * @param {ChildRec} rec
+ * @param {NodeJS.ReadableStream} stream
+ * @returns {void}
+ */
+function attachStdout(ctx, rec, stream) {
+  let outBuf = "";
+  stream.on("data", (/** @type {Buffer} */ chunk) => {
+    if (rec.lineOverflow) return;
+    outBuf += chunk;
+    let idx;
+    while ((idx = outBuf.indexOf("\n")) !== -1) {
+      const line = outBuf.slice(0, idx);
+      outBuf = outBuf.slice(idx + 1);
+      handleChildLine(ctx, rec, line);
+    }
+    if (outBuf.length > MAX_CHILD_LINE_BYTES) {
+      outBuf = "";
+      rejectOversizedLine(ctx, rec);
+    }
+  });
+}
+
+/**
  * Spawn one child with piped stdio and write the ONE-line boot message to its stdin (kept
  * open). argv/env carry no secrets; the caller records spawn args in tests.
  * @param {Ctx} ctx
@@ -163,22 +209,14 @@ export function spawnChild(ctx, name, mainPath, boot) {
     resolveReady: () => {},
     rejectReady: () => {},
     readySettled: false,
+    lineOverflow: false,
     exited: null,
   };
   rec.ready = new Promise((resolve, reject) => {
     rec.resolveReady = resolve;
     rec.rejectReady = reject;
   });
-  let outBuf = "";
-  child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
-    outBuf += chunk;
-    let idx;
-    while ((idx = outBuf.indexOf("\n")) !== -1) {
-      const line = outBuf.slice(0, idx);
-      outBuf = outBuf.slice(idx + 1);
-      handleChildLine(ctx, rec, line);
-    }
-  });
+  attachStdout(ctx, rec, child.stdout);
   child.stderr.on("data", (/** @type {Buffer} */ chunk) => {
     rec.stderrTail = (rec.stderrTail + chunk).slice(-4000);
   });
@@ -245,9 +283,5 @@ export async function awaitReady(ctx, rec) {
  * @returns {Promise<void>}
  */
 export async function writeAgentToken(file, token) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, `${token}\n`, { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, file);
-  await chmod(file, 0o600);
+  await writePrivateFile(file, `${token}\n`);
 }
