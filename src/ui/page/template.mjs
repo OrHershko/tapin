@@ -57,7 +57,10 @@ const ICON_CARET =
  * @returns {string} inline `<svg><use></use></svg>`
  */
 function icon(name) {
-  return `<svg class="ic" aria-hidden="true" focusable="false"><use href="#i-${name}"></use></svg>`;
+  return (
+    `<svg class="ic" fill="currentColor" stroke="currentColor" ` +
+    `aria-hidden="true" focusable="false"><use href="#i-${name}"></use></svg>`
+  );
 }
 
 /**
