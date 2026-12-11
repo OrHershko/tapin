@@ -108,6 +108,33 @@ async function escalateToSigkill(pid, cli, now, sleep, kill, io) {
 }
 
 /**
+ * The supervisor died between the failed HTTP close and the fallback: clean the record and
+ * report success only if it is actually gone.
+ *
+ * @param {{ home: string, stack: import("../run/stack-file.mjs").StackFile, io: import("./common.mjs").Io, logger: import("../logger.mjs").Logger, cli: import("./common.mjs").CliOptions }} o
+ * @returns {Promise<number>}
+ */
+async function finishDeadSupervisor({ home, stack, io, logger, cli }) {
+  const now = cli.now ?? Date.now;
+  const sleep = cli.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const gone = await waitForStackGone({
+    home,
+    pid: stack.pid,
+    deadline: now() + (cli.closeConfirmMs ?? CLOSE_CONFIRM_MS),
+    now,
+    sleep,
+    logger,
+    probeDeps: cli.probeDeps,
+  });
+  if (gone) {
+    io.stdout("closed\n");
+    return EXIT.OK;
+  }
+  io.stderr(`tapin: the stack record at ${stackFilePath(home)} could not be removed\n`);
+  return EXIT.FAILURE;
+}
+
+/**
  * Stop an identity-verified supervisor without the gate: SIGTERM, SIGKILL after the bound,
  * then confirm the record is gone. Never reports success it did not achieve.
  *
@@ -125,6 +152,9 @@ async function terminateSupervisor({ home, stack, io, logger, cli }) {
   const kill = cli.kill ?? process.kill;
   const identity = cli.probeDeps?.isTapinProcess ?? isTapinProcess;
 
+  if (!isPidAlive(stack.pid)) {
+    return finishDeadSupervisor({ home, stack, io, logger, cli });
+  }
   if (!identity(stack.pid, stack.pidStart)) {
     io.stderr(
       `tapin: pid ${stack.pid} is not the recorded tapin supervisor; refusing to signal it\n`,
