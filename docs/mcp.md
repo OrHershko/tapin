@@ -88,8 +88,14 @@ tapin mcp    [--home dir] [--config file]   # run the MCP server on stdio
 
 Exit codes: `0` ok, `1` failure, `2` usage, `3` timeout (`wait`), `4` no running stack.
 `status`/`close`/`wait`/`mcp` find the running stack via `<home>/run/stack.json`
-(`{pid, agentPort, agentTokenFile, startedAt}`, mode `0600`, removed at shutdown); a stale
-file (dead pid) counts as "no running stack".
+(`{pid, agentPort, agentTokenFile, startedAt, instanceId}`, mode `0600`, removed at shutdown).
+A recorded stack counts as running only when its pid looks like a tapin supervisor **and**
+`GET /<token>/status` answers the documented status shape within 500 ms. Anything else (dead
+pid, recycled pid, a stranger on the port) is a stale record: it is removed with one warning
+and `close` exits 0 with `nothing to close`; files outside `<home>/run` are never deleted.
+
+The MCP transport caps one stdin line at 8 MiB (`MAX_MCP_LINE_BYTES`): a longer line is
+answered with one `-32600` error and is never parsed.
 
 ## Security notes
 

@@ -20,12 +20,12 @@ flowchart LR
 
 ## Processes
 
-- **Supervisor** (`tapin start`, `src/run/supervisor.mjs`): validates config and sites, mints
-  the tokens, spawns the gate then the UI (secrets travel only in a one-line JSON boot message
-  on the child's stdin, never in argv or env), optionally runs the `tailscale serve` mapping,
-  writes `run/pair_link.txt`, `run/stack.json` and `run/agent.token`, prints
-  `READY pair_link_file=<path>`, and stops everything when any child exits, on a signal, or
-  when nobody pairs within `ui.pairWindowMin`. See [supervisor.md](supervisor.md).
+- **Supervisor** (`tapin start`, `src/run/supervisor.mjs`): validates config and sites, takes
+  `run/stack.lock`, mints the tokens, spawns the gate then the UI (secrets travel only in a
+  one-line JSON boot message on the child's stdin, never in argv or env), optionally runs the
+  `tailscale serve` mapping, writes `run/pair_link.txt`, `run/stack.json` and `run/agent.token`,
+  prints `READY pair_link_file=<path>`, and stops everything when any child exits, on a signal,
+  or when nobody pairs within `ui.pairWindowMin`. See [supervisor.md](supervisor.md).
 - **Gate** (`src/gate/`, binds `127.0.0.1:9340`): owns the browser session, the state machine
   and the vault writes. Route table, roles and locked-gate rules: [gate.md](gate.md),
   [api.md](api.md).

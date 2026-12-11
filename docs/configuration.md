@@ -87,8 +87,8 @@ The home directory (default when `home` is `null`, `defaultHome()` in `src/confi
 Under the home: `vault/` (mode 0700) holds the encrypted session store — `profile.vault`
 (AES-256-GCM, AAD tag `profile`), `totp.enc` (its own scrypt salt), `passkey.enc` (plain-JSON
 passkey wrap), `lockout.json` — plus `.bak` backups of vault writes; `run/` (mode 0700) holds
-`pair_link.txt`, `stack.json` and `agent.token` (all 0600) while a stack runs and is empty
-after shutdown. See `docs/architecture.md` and `docs/threat-model.md`.
+`pair_link.txt`, `stack.json`, `agent.token` and `stack.lock` (all 0600) while a stack runs and
+is empty after shutdown. See `docs/architecture.md` and `docs/threat-model.md`.
 
 ## Agent capability flags
 
