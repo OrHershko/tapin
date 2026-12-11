@@ -1,641 +1,706 @@
-# Legacy HTTP API — ground truth from `legacy/`
+# HTTP API reference
 
-This document is extracted verbatim from the legacy code (`legacy/remote_login.mjs`,
-`legacy/remote_ui.mjs`, `legacy/remote_vault.mjs`, `legacy/remote_supervisor.mjs`).
-Every fact carries a `legacy/<file>:<line>` citation; line numbers refer to the files
-in this worktree's `legacy/` directory. Where the code contains a hard-coded personal
-value (a specific site host, an app scheme), this document says "hard-coded …" and
-cites the line instead of copying the value (PLAN §2.8: no personal data in the repo).
+`tapin` runs two HTTP servers, both bound to `127.0.0.1` only. The **gate** is the agent API: it owns
+the browser and the encrypted session vault, listens on `127.0.0.1:<gatePort>` (default
+`gate.port` 9340, `src/config.mjs` schema), and authenticates every call with a secret token in
+the **first path segment** (`/<token>/<route>`). The **phone UI server** listens on
+`127.0.0.1:<uiPort>` (default `ui.port` 9341), serves the phone page, runs the vault unlock
+(TOTP + passphrase or passkey), and proxies a fixed allow-list of phone routes to the gate with its
+own phone token. It is meant to be exposed to the phone only through the supervisor's optional
+`tailscale serve` mapping (see [docs/supervisor.md](supervisor.md)); the agent talks to the gate
+directly on loopback, and AI agents reach the same agent routes through the MCP server (see
+[docs/mcp.md](mcp.md)).
 
-Two HTTP servers exist. Both bind to `127.0.0.1` only; the only intended exposure is
-the UI server through a `tailscale serve` mapping created by the supervisor
-(`legacy/remote_supervisor.mjs:96`).
+All examples below were produced by running this code (gate started with the in-repo `FakeEngine`
+behind a real HTTP server; the UI server running against that gate). Tokens, ports, timestamps and
+random values are replaced by `<placeholders>`; everything else is verbatim wire output.
+`test/docs/api-doc.test.mjs` asserts the documented response shapes against a live gate and fails
+if a route is missing from this document or documented here but absent from the route table.
 
-| server                 | file                      | default port                                 | bind                                      | token(s)                                                                                                        |
-| ---------------------- | ------------------------- | -------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| gate (browser control) | `legacy/remote_login.mjs` | 9340 (argv[3], `legacy/remote_login.mjs:37`) | 127.0.0.1 (`legacy/remote_login.mjs:625`) | agent token `TOKEN` (`legacy/remote_login.mjs:43`) and phone token `PHONE_TOKEN` (`legacy/remote_login.mjs:47`) |
-| phone UI               | `legacy/remote_ui.mjs`    | 9341 (`legacy/remote_ui.mjs:27`)             | 127.0.0.1 (`legacy/remote_ui.mjs:609`)    | session cookie `s` set from pairing key `?k=`                                                                   |
+Code references use module path + exported symbol or route-table entry only (no line numbers):
+the gate's single source of truth is the route table `ROUTES` / `ROUTE_SPECS` in
+`src/gate/routes.mjs`; the UI server's route sets are `PROXY_GET_ROUTES`, `PROXY_POST_ROUTES`,
+`LOCAL_GET_ROUTES`, `LOCAL_POST_ROUTES` in `src/ui/router.mjs`.
 
-The supervisor (`legacy/remote_supervisor.mjs`) requires `REMOTE_LOGIN_TOKEN`
-(24–64 hex chars, else exit 2 — `legacy/remote_supervisor.mjs:19,25`), generates
-`PHONE_TOKEN` and `PAIR_KEY` itself (18 random bytes hex each —
-`legacy/remote_supervisor.mjs:36-37`), and passes them to the children by env only
-(`legacy/remote_supervisor.mjs:83-89`).
+## Conventions
 
-## 1. Auth model of the gate server (`remote_login.mjs`)
+### Servers
 
-- URL shape: `/<token>/<route>`; the token is the first path segment, the route the
-  second (`legacy/remote_login.mjs:411-415`).
-- Token check: `tokEq` compares with a length check + `crypto.timingSafeEqual`
-  (`legacy/remote_login.mjs:276`). `phone = tokEq(parts[0], PHONE_TOKEN)`,
-  `agent = tokEq(parts[0], TOKEN)` (`legacy/remote_login.mjs:413`). Unknown token →
-  `404` body `not found` as `text/plain` (`legacy/remote_login.mjs:414`).
-- Token formats: `REMOTE_LOGIN_TOKEN` is honoured only if it matches
-  `/^[0-9a-f]{24,64}$/`, otherwise a random 18-byte hex token is generated and printed
-  on the `READY` stdout line — but only when the caller did not choose it
-  (`legacy/remote_login.mjs:43,627`). `PHONE_TOKEN` if set and malformed → the process
-  exits 1 ("refusing to merge the roles"); if unset, `PHONE_TOKEN = TOKEN` and both
-  roles collapse into one (standalone mode) (`legacy/remote_login.mjs:46-47`).
-- In vault mode (`VAULT_DIR` set) the two tokens must differ, else exit 2
-  (`legacy/remote_login.mjs:61`), so the agent can never call `unlock`.
-- Roles and route sets:
-  - `PHONE_ROUTES = {"", frame, tap, type, key, scroll, goto, back, done, login, pair, unlock, unlock-vaultkey, lock}` (`legacy/remote_login.mjs:277`)
-  - `AGENT_ROUTES = {snap, text, probe, auth, headers, reqkeys, captures, nav, apiget, close}` plus, only when `DEV` is on, `{click, insert, cookies, storage, reqlog, fetch}` (`legacy/remote_login.mjs:283`)
-  - `status` is callable by either role (`legacy/remote_login.mjs:416`)
-  - `DEV = process.env.DEV_MODE !== "0"` — **DEV is ON by default**; `DEV_MODE=0`
-    removes the six extra agent routes (`legacy/remote_login.mjs:282-283`). Routes marked
-    `[DEV]` below exist only under that flag.
+| server   | bind                                        | default port       | auth                                        |
+| -------- | ------------------------------------------- | ------------------ | ------------------------------------------- |
+| gate     | `127.0.0.1` (`src/gate/index.mjs` `listen`) | `gate.port` = 9340 | token in the first path segment             |
+| phone UI | `127.0.0.1` (`src/ui/index.mjs` `listenOn`) | `ui.port` = 9341   | session cookie `s` (pairing key `?k=` once) |
 
-### 1.1 The route gates (checked in this order on every request, `legacy/remote_login.mjs:409-422`)
+Both servers are spawned by the supervisor with a one-line JSON boot message on stdin; that boot
+protocol is not part of this document — see [docs/supervisor.md](supervisor.md) and
+[docs/gate.md](gate.md).
 
-1. **Route-set gate** (`legacy/remote_login.mjs:416`): the request must be
-   `route === "status"`, or `phone && PHONE_ROUTES.has(route)`, or
-   `agent && AGENT_ROUTES.has(route)`; otherwise `404 {"error":"route"}`.
-2. **Agent locked gate** (`legacy/remote_login.mjs:418`): if `agent && !phone` and the route
-   is not `status` or `close` and `agentOpen()` is false →
-   `403 {"error": "locked"}` in vault mode, `403 {"error":"the user has not pressed done yet"}`
-   in legacy mode. `agentOpen()` = `state === "unlocked" && agentGate` in vault mode,
-   `loggedIn` otherwise (`legacy/remote_login.mjs:295`).
-3. **Phone locked gate** (`legacy/remote_login.mjs:419`): in vault mode, if `phone` and
-   `state !== "unlocked"` and route ≠ `status` and route ∉ `PHONE_LOCKED_OK` →
-   `403 {"error":"locked"}`. `PHONE_LOCKED_OK = {"", pair, unlock, unlock-vaultkey, lock}`
-   (`legacy/remote_login.mjs:279`).
-4. **Pre-unlock (no browser) gate** (`legacy/remote_login.mjs:421`): while locked there is no
-   `page`; only `status, pair, unlock, unlock-vaultkey, lock, close, ""` may run,
-   everything else → `403 {"error":"locked"}`.
+### Gate authentication and roles
 
-After the gates, every request except `frame` and `status` refreshes `lastAuth`
-(idle timer; polling must not keep the stack alive) (`legacy/remote_login.mjs:422`,
-timer at `legacy/remote_login.mjs:364-366`).
+- URL shape: `/<token>/<route>` — the first path segment is the token, the second the route name
+  (`src/gate/http.mjs` `requestTarget`).
+- Tokens are 24–64 lowercase hex chars, minted by the supervisor and passed to the gate only in its
+  boot message; the two role tokens must be distinct (`src/gate/boot.mjs` `validateBootMessage`).
+- An unknown token answers `404` with `text/plain` body `not found`. Both role comparisons always
+  run before the answer, using `crypto.timingSafeEqual` over equal-length padded buffers, so an
+  unknown token costs the same work as a known one (`src/gate/tokens.mjs` `resolveRole`,
+  `constantTimeEqual`).
+- Roles: **phone** and **agent**. `status` is callable by both (`src/gate/routes.mjs` `ROUTES`
+  entry `status`, role `both`). A route of the other role, an unknown route, and a route disabled
+  by a capability flag (below) all answer identically: `404 {"error":"route"}`
+  (`src/gate/routes.mjs` `decideGate`, `createRouteTable`).
 
-### 1.2 Common request/response handling
+### Gate request/response conventions
 
-- `send()` sets `content-type` + `cache-control: no-store` on every response
-  (`legacy/remote_login.mjs:275`). JSON bodies are `JSON.stringify`ed.
-- Non-GET on a GET-only route → `405 {"error":"method"}` (`legacy/remote_login.mjs:478`);
-  POST on a GET-only route falls through to `404 {"error":"route"}`
-  (`legacy/remote_login.mjs:622`).
-- POST body: parsed by `readJson`; > 20000 chars → `null` → `413 {"error":"body too large"}`
-  (`legacy/remote_login.mjs:269-274,480`); invalid/empty JSON → `{}` (`legacy/remote_login.mjs:272`).
-- Any uncaught error → `500 {"error":"<message, max 120 chars>"}`
-  (`legacy/remote_login.mjs:623`).
-- All browser operations are serialised through a promise chain `run()`
-  (`legacy/remote_login.mjs:267-268`).
+- Every response carries `cache-control: no-store`. JSON bodies are `application/json;
+charset=utf-8`; screenshots are `image/jpeg` (`src/gate/http.mjs` `sendResult`).
+- POST bodies are JSON objects capped at 20000 characters: over the cap answers
+  `413 {"error":"body too large"}`; invalid or empty JSON behaves like `{}`
+  (`src/gate/http.mjs` `readJson`).
+- Method handling (`src/gate/routes.mjs` `methodRejection`, applied by `decideGate`): POST on a
+  GET-only route answers `404 {"error":"route"}`; any other wrong method on a POST route answers
+  `405 {"error":"method"}`.
+- Errors are JSON `{"error":"..."}`. Typed errors map to fixed answers (`src/gate/http.mjs`
+  `errorResult`): `LockedError` → `403 {"error":"locked"}`, `GuardError` →
+  `400 {"error":"host not allowed"}`, vault/unlock failure → `403 {"error":"no"}` (handler in
+  `src/gate/server.mjs`), anything unexpected → `500 {"error":"<message, max 120 chars>"}` — a
+  stack trace never reaches the wire.
+- Example error answers, all captured live:
 
-### 1.3 State machine of the gate
+```
+POST /<agentToken>/snap   (POST on a GET-only route)  → 404 {"error":"route"}
+PUT  /<phoneToken>/done                                → 405 {"error":"method"}
+GET  /<agentToken>/nope                               → 404 {"error":"route"}
+POST /<agentToken>/done   (agent on a phone route)    → 404 {"error":"route"}
+GET  /<unknown-token>/status                           → 404 text/plain "not found"
+POST /<agentToken>/nav    (30 KB body)                 → 413 {"error":"body too large"}
+```
 
-- Vault mode (`VAULT_DIR` set, `legacy/remote_login.mjs:56`): `state` starts `"locked"`
-  (`legacy/remote_login.mjs:70`). `POST unlock`/`unlock-vaultkey` moves it to `"unlocked"`,
-  sets `agentGate = (restored cookie count > 0)`, `doneOnce = true`, and starts a hard
-  stop timer `UNLOCK_MIN` (clamped 5..240, default 30) minutes
-  (`legacy/remote_login.mjs:67,600-602`). `POST pair` resets to `"locked"` and clears
-  cookies (`legacy/remote_login.mjs:553-556`). `POST done` sets `agentGate = true`
-  (`legacy/remote_login.mjs:612-616`). `POST login` clears `agentGate` again
-  (`legacy/remote_login.mjs:617-620`).
-- Legacy mode (no `VAULT_DIR`): no vault states; `loggedIn` is the agent gate
-  (`legacy/remote_login.mjs:295`), set by `done`, reset by `pair`
-  (`legacy/remote_login.mjs:554-555,614`).
-- `UNLOCK_MIN` expiry, TTL (`TTL_MIN`, default 240 min standalone,
-  `legacy/remote_login.mjs:38,360`), idle (`IDLE_MIN`, default 15 min, 0 disables,
-  `legacy/remote_login.mjs:364-366`) and `lock`/`close` all funnel into `shutdown()`
-  (`legacy/remote_login.mjs:351-358`): save vault first, zero the in-memory key
-  (`vkey.fill(0)`), delete `dev_log.jsonl`, close the browser, exit 0 after 300 ms.
+### Gate capability flags
 
-## 2. Gate routes — `remote_login.mjs` (port 9340)
+Two config flags decide whether whole route groups exist at all (`src/gate/routes.mjs`
+`createRouteTable`): `agent.input` (default `true`) gates `click` and `insert`;
+`agent.unsafeCredentialAccess` (default `false`) gates `cookies`, `storage`, `reqlog`, `fetch`
+and logs a loud warning banner at startup (`src/config.mjs` `securityWarnings`). A disabled
+route answers exactly like an unknown route (`404 {"error":"route"}`).
 
-Roles: **P** = phone token, **A** = agent token. "Locked" = vault mode before a
-successful `unlock`; "open" = `agentOpen()` true (done pressed, or a saved session
-was restored at unlock). In legacy mode the agent column reads "pre-done / post-done".
+## The gate state machine and the locked/unlocked/done order
 
-### 2.1 `GET /<token>/` (route `""`) — P
+The gate has three internal phases — `locked`, `unlocking`, `unlocked` — and the wire exposes
+two: `locked` and `unlocked` (`src/gate/state.mjs` `wireState`). While `locked` there is no
+browser session, no site selection and no key.
 
-200 `text/html`: the legacy in-gate phone page (`ui()`, `legacy/remote_login.mjs:370-408`).
-Allowed even while locked (`PHONE_LOCKED_OK` contains `""`, `legacy/remote_login.mjs:279,421`;
-handler at `legacy/remote_login.mjs:423`). No side effects.
+- `POST unlock` / `POST unlock-vaultkey` (phone role) move `locked` → `unlocked` after the vault
+  decrypts, the site selection is validated and the browser launches (`src/gate/unlock.mjs`
+  `createUnlocker`). A hard stop `unlockMin` minutes (default 30) after unlock ends the window
+  (`src/gate/timers.mjs` `startUnlockWindow`).
+- The agent side is `agentOpen(state)` = `unlocked && agentGate` (`src/gate/state.mjs`). The agent
+  is open when the unlock restored a saved session (cookies > 0) **or** when the owner pressed
+  Done. Until then every agent route except `status` and `close` answers
+  `403 {"error":"locked"}` (`src/gate/routes.mjs` `decideGate` `agentOpen`).
+- `POST pair` re-locks the agent routes (`markPair`) and is refused with
+  `403 {"error":"pairing closed"}` after the first unlock; `POST done` saves the vault and opens
+  the agent (`markDone`); `POST login` re-locks the agent for manual credential typing
+  (`markLogin`) — all in `src/gate/state.mjs`, handlers in `src/gate/server.mjs`.
+- Timers (`src/gate/timers.mjs`): TTL `ttlMin` (default 30) from gate start, idle `idleMin`
+  (default 15) refreshed only by routes flagged `activity` (so `frame`/`status` polling never
+  keeps the stack alive), unlock-window hard stop, and a periodic save every 5 minutes while
+  unlocked.
 
-### 2.2 `GET /<token>/frame` — P
+The full route × state × role matrix is generated from the same route table and lives in
+[docs/gate.md](gate.md#route-table); this document's statements follow that table. In short:
+while `locked`, only `status`, `close` (agent) and `pair`, `unlock`, `unlock-vaultkey`, `lock`
+(phone) pass the state gate — these are exactly the routes whose `states` include `"locked"`,
+derived as `LOCKED_OK_ROUTES` / `PRE_UNLOCK_ROUTES` in `src/gate/routes.mjs`. While `unlocked`
+with the agent still locked, all `agentOpen` routes answer `403 {"error":"locked"}`.
 
-200 `image/jpeg` with headers `x-vw: 430`, `x-vh: 860`, `cache-control: no-store`
-(`legacy/remote_login.mjs:424-427`). Screenshot via `getFrame()`: 300 ms buffer reuse, at
-most one in flight, jpeg quality 60, timeout 8000 ms (`legacy/remote_login.mjs:286-293`).
-While locked → 403 `{"error":"locked"}` (gates 3/4, `legacy/remote_login.mjs:419,421`).
-Does not refresh the idle timer (`legacy/remote_login.mjs:422`).
+## Gate routes
 
-### 2.3 `GET /<token>/snap` — A
+Order follows `ROUTES` in `src/gate/routes.mjs`. Roles: **P** = phone token, **A** = agent
+token, **P/A** = either. Handlers live in `src/gate/server.mjs` (and `src/gate/credential-access.mjs`
+for the four `unsafe` routes); the HTTP plumbing is `src/gate/http.mjs`.
 
-200 `image/jpeg`, quality 70, timeout 8000, through `run()` (`legacy/remote_login.mjs:428-430`).
-403 until open (gate 2, `legacy/remote_login.mjs:418`). Side effect: none (screenshot stays in memory).
+### GET /frame
 
-### 2.4 `GET /<token>/status` — P and A, all states
+Role P, unlocked only. Response: `200 image/jpeg` with headers `x-vw: 430`, `x-vh: 860`. The frame
+source serves one screenshot at most once per 300 ms and never queues more than one in flight
+(`src/gate/frames.mjs` `createFrameSource`). Polling does not refresh the idle timer.
 
-200 JSON (`legacy/remote_login.mjs:432-438`):
+```
+GET /<phoneToken>/frame   (while locked)  → 403 {"error":"locked"}
+GET /<phoneToken>/frame   (unlocked)       → 200 image/jpeg, x-vw: 430, x-vh: 860, <jpeg-bytes>
+```
+
+### GET /status
+
+Role P/A, works in every state, does not refresh idle. Response: always `200` JSON with exactly
+these keys (`src/gate/state.mjs` `statusPayload`):
+
+```json
+// locked:
+{"host":"","title":"","fp":null,"loggedIn":false,"captured":0,"taps":0,"state":"locked","doneCount":0,"doneAt":null,"agent":"locked","expiresAt":null,"vault":true,"sites":[]}
+// unlocked, after Done (timestamps replaced):
+{"host":"alpha.example.com","title":"Example page","fp":null,"loggedIn":true,"captured":0,"taps":1,"state":"unlocked","doneCount":1,"doneAt":"<iso-time>","agent":"open","expiresAt":"<iso-time>","vault":true,"sites":["alpha","beta"]}
+```
+
+Field notes: `host`/`title` are the current page (empty while locked); `fp` is the 8-hex
+fingerprint hash or `null` (`src/vault/profile.mjs` `fpHash`); `agent` is `"open"` or `"locked"`
+(`agentOpen`); `expiresAt` is the unlock-window hard stop while unlocked, else `null`; `vault`
+tells whether `profile.vault` exists on disk; `sites` is the selected site id list. No secret,
+key, cookie or token is ever part of this payload.
+
+### GET /snap
+
+Role A, requires agent open. Response: `200 image/jpeg` full-page screenshot.
+
+```
+GET /<agentToken>/snap   (locked / unlocked+agent-locked)  → 403 {"error":"locked"}
+GET /<agentToken>/snap   (agent open)                         → 200 image/jpeg <jpeg-bytes>
+```
+
+### GET /text
+
+Role A, requires agent open. Response: `200 {"url": ..., "text": ...}` — the current URL with
+query and fragment stripped (`src/gate/engine/types.mjs` `queryless`) and the page text capped at
+8000 chars (`src/gate/server.mjs` `handleText`).
+
+```
+GET /<agentToken>/text   (agent locked)  → 403 {"error":"locked"}
+GET /<agentToken>/text                    → 200 {"url":"https://alpha.example.com/login","text":"Sign in to Alpha"}
+```
+
+### GET /probe
+
+Role A, requires agent open. Geometry and focus metadata only — never a field value
+(`src/gate/page.mjs` `probeInPage`). Response `200 {"active": ..., "inputs": [...]}`:
 
 ```json
 {
-  "host": "<current page hostname>",
-  "title": "<title, max 40 chars>",
-  "fp": "<8-hex fingerprint hash or null>",
-  "loggedIn": false,
-  "captured": 0,
-  "taps": 0,
-  "state": "locked|unlocked",
-  "doneCount": 0,
-  "doneAt": null,
-  "agent": "open|locked",
-  "expiresAt": "<ISO or null; only vault+unlocked>",
-  "vault": true,
-  "sites": ["<selected site keys>"]
+  "active": { "tag": "INPUT", "type": "text", "ph": "Email", "filled": true },
+  "inputs": [{ "tag": "INPUT", "type": "text", "ph": "Email", "rect": [10, 20, 100, 30] }]
 }
 ```
 
-In legacy mode `state` is `"unlocked"` iff `loggedIn`, else `"locked"`
-(`legacy/remote_login.mjs:434`). Allowed while locked (gate 4 exempts `status`,
-`legacy/remote_login.mjs:421`); does not refresh idle (`legacy/remote_login.mjs:422`).
+`active` is `null` when nothing is focused; `inputs` lists at most 12 visible `input`/`button`
+elements with `tag`, `type`, `ph` (placeholder/aria-label/innerText, ≤ 30 chars) and `rect`
+`[x, y, w, h]`.
 
-### 2.5 `GET /<token>/text` — A
+### POST /nav
+
+Role A, requires agent open. Body `{"url": "<absolute https URL>"}`. The URL is checked against the
+active navigation policy before the browser is touched (`src/gate/guard.mjs`
+`evaluateNavigation`, policy rebuilt at every unlock in `src/gate/unlock.mjs`); a refused URL
+answers `400 {"error":"host not allowed"}`. Success: `200 {"ok":1,"url":...}` with the resulting
+URL query-stripped. A failed navigation is logged at debug and still answers 200 with the current
+URL (`src/gate/server.mjs` `handleNav`).
 
-200 `{"url": "<current url without query>", "text": "<body innerText, max 8000 chars>"}`
-(`legacy/remote_login.mjs:439-441`). 403 until open.
+```
+POST /<agentToken>/nav {"url":"https://alpha.example.com/login"}      → 200 {"ok":1,"url":"https://alpha.example.com/login"}
+POST /<agentToken>/nav {"url":"http://127.0.0.1:9341/"}               → 400 {"error":"host not allowed"}
+POST /<agentToken>/nav (locked)                                       → 403 {"error":"locked"}
+```
 
-### 2.6 `GET /<token>/probe` — A
+### POST /close
 
-200 geometry/focus only, never field values (`legacy/remote_login.mjs:443-450`):
-`{"active": {"tag","type","ph"(≤40),"filled"}, "inputs": [≤12 × {"tag","type","ph"(≤30),"rect":[x,y,w,h]}]}`.
+Role A, works in **every** state, does not refresh idle. Answers `200 {"ok":1}` and then shuts the
+gate down orderly (save vault if unlocked, zero key material, close browser, close server —
+`src/gate/lifecycle.mjs` `createShutdown`; `src/gate/server.mjs` handler `close`).
 
-### 2.7 `GET /<token>/auth` — A
+```
+POST /<agentToken>/close   → 200 {"ok":1}   (then the port refuses connections)
+```
 
-200 names/metadata only, never values (`legacy/remote_login.mjs:451-463`):
-`{"cookies": [{"name","domain","path","httpOnly","secure","sameSite","expires"(ISO|"session"),"session","len"}], "storage": {"local":[{"k","len"}],"session":[...]}, "authHeaders": ["≤10 header names"]}`.
+### POST /click
 
-### 2.8 `GET /<token>/cookies` — A, `[DEV]`
+Role A, requires agent open **and** `agent.input`. Body `{"text": "..."}` or `{"selector": "..."}`,
+optional `exact` (boolean), `nth` (number). Neither alone → `400 {"error":"text or selector"}`.
+The current page host must be allowed by the active policy, else `400 {"error":"host not
+allowed"}`. Success: `200 {"ok":1,"url":...}`; a click that the engine cannot perform answers
+`200 {"ok":0,"error":"<first line of engine error>"}` (`src/gate/server.mjs` `handleClick`). The
+agent clicks but never submits forms on its own judgment.
 
-200 array of **full cookie objects (including values)** filtered to the dev scope:
-in vault mode only the family of `agentSite()` (`START_SITE` if selected, else first
-selected — `legacy/remote_login.mjs:73-74`); in legacy mode `familyHostOk(ACTIVE_HOSTS)`
-(`legacy/remote_login.mjs:464-465,76`). 403 until open; route absent when `DEV_MODE=0`
-(`legacy/remote_login.mjs:282-283`).
+```
+POST /<agentToken>/click {"text":"Sign in"}   → 200 {"ok":1,"url":"https://alpha.example.com/login"}
+POST /<agentToken>/click {}                    → 400 {"error":"text or selector"}
+```
 
-### 2.9 `GET /<token>/storage` — A, `[DEV]`
+### POST /insert
 
-200 `{"origin","local":{k:v},"session":{k:v}}` of the current page, only if
-`okHost(origin) && devUrlOk(origin)`, else 400 `{"error":"host not allowed"}`
-(`legacy/remote_login.mjs:467-470`).
+Role A, requires agent open **and** `agent.input`. Body `{"text": "..."}` (1–6000 chars, optional
+`selector`, `nth`, `clear`). Empty or over-long text → `400 {"error":"text"}`. Types real key
+events with a small delay and never submits; the text is never echoed in the response or logged.
+Success: `200 {"ok":1}` (`src/gate/server.mjs` `handleInsert`).
 
-### 2.10 `GET /<token>/reqlog?n=&grep=` — A, `[DEV]`
+```
+POST /<agentToken>/insert {"text":"agent-typed text"}   → 200 {"ok":1}
+POST /<agentToken>/insert {"text":""}                 → 400 {"error":"text"}
+```
 
-200 array of up to `n` (default 50, max 300) entries from the 300-entry in-memory ring
-buffer, filtered by `devUrlOk`; `grep` is a lowercased substring match on the URL
-(`legacy/remote_login.mjs:471-474`). Entries contain full request/response headers and
-bodies of the dev-scope site (`legacy/remote_login.mjs:224-235`); the same entries are
-appended to `dev_log.jsonl` in OUT (`legacy/remote_login.mjs:234`), deleted at shutdown
-(`legacy/remote_login.mjs:356`).
+### GET /cookies
 
-### 2.11 `GET /<token>/headers` — A
+Role A, requires agent open **and** `agent.unsafeCredentialAccess`. Returns the browser cookie list
+filtered to the ONE scoped site (`startSite` if selected, else the first selected site) and its
+family regexes — sibling sites of the window and third-party/IdP hosts are never included
+(`src/gate/credential-access.mjs` `createCredentialAccess`).
 
-200 `{"names": [...]}` — sorted names of interesting request headers observed so far
-(`legacy/remote_login.mjs:475`; collected at `legacy/remote_login.mjs:240`).
+```
+GET /<agentToken>/cookies   → 200 [{"name":"sid","value":"fixture-value","domain":".example.com","path":"/","expires":4102444800,"httpOnly":true,"secure":true,"sameSite":"Lax"}]
+```
 
-### 2.12 `GET /<token>/reqkeys` — A
+### GET /storage
 
-200 `[{"url": "<path after /api/>", "hdrs": <count>}]` — keys of `reqHdrs`, the
-per-URL request headers captured for one hard-coded API origin with
-`cookie`/`set-cookie`/`content-length`/`host`/pseudo-headers stripped
-(`legacy/remote_login.mjs:476,242-244`).
+Role A, unsafe flag. Returns the current page's `localStorage`/`sessionStorage` only when the page
+origin belongs to the scoped site, else `400 {"error":"host not allowed"}`
+(`src/gate/page.mjs` `storageInPage`, scope check in `src/gate/credential-access.mjs`).
 
-### 2.13 `GET /<token>/captures` — A
+```
+GET /<agentToken>/storage   → 200 {"origin":"https://alpha.example.com","local":{"theme":"dark"},"session":{"step":"1"}}
+```
 
-200 `text/plain`: the raw contents of `index.jsonl` in OUT (or empty string if the
-file does not exist) (`legacy/remote_login.mjs:477,41`). Index entries keep only
-`{n, m, s, len, url (query stripped, ≤300 chars), qs (query-param NAMES), postKeys (body KEYS)}`
-(`legacy/remote_login.mjs:261`).
+### GET /reqlog
 
-### 2.14 `POST /<token>/tap` — P
+Role A, unsafe flag. In-memory request log, at most 300 entries, never written to disk, cleared
+at shutdown, recorded only while the agent is open. Entries carry metadata only — URL without
+query, query-parameter NAMES, header NAMES, body KEYS; never header or body values
+(`src/gate/credential-access.mjs` `MAX_REQLOG_ENTRIES`, `createCredentialAccess`). Optional query
+params `?n=` (1..300, default 50) and `?grep=` (case-insensitive substring on the URL).
 
-Request `{"x": number, "y": number}` → `page.mouse.click(+x, +y)`; increments `taps`.
-200 `{"ok":1}` (`legacy/remote_login.mjs:481`). Locked → 403.
+```
+GET /<agentToken>/reqlog   → 200 [{"at":"<iso-time>","url":"https://alpha.example.com/api/session","queryKeys":["next"],"method":"GET","resourceType":"xhr","headerNames":["accept","cookie"],"bodyKeys":null}]
+```
 
-### 2.15 `POST /<token>/type` — P
+### POST /fetch
 
-Request `{"text": string (sliced to 200 chars), "enter"?: bool}` →
-`keyboard.type(text, {delay:15})`, then `Enter` if `enter`. 200 `{"ok":1}`
-(`legacy/remote_login.mjs:482-486`). The text is never echoed, logged or written to disk
-(comment + handler, `legacy/remote_login.mjs:486`).
+Role A, unsafe flag. Body `{"url": ..., "method"?: ..., "headers"?: {...}, "body"?: ...}`. The URL
+must belong to the scoped site, else `400 {"error":"host not allowed"}`. The request is replayed
+from inside the page with the page's own credentials (`credentials: "include"`,
+`src/gate/page.mjs` `replayInPage`); the response body is capped at 20 KB.
 
-### 2.16 `POST /<token>/key` — P
+```
+POST /<agentToken>/fetch {"url":"https://alpha.example.com/api/session?next=%2Fhome","method":"GET"}
+  → 200 {"status":200,"headers":{"content-type":"text/plain"},"body":"ok"}
+POST /<agentToken>/fetch {"url":"https://beta.test/x"}   → 400 {"error":"host not allowed"}
+```
 
-Request `{"key": string}` → `keyboard.press(key)`. 200 `{"ok":1}` (`legacy/remote_login.mjs:487`).
+### POST /tap
 
-### 2.17 `POST /<token>/scroll` — P
+Role P, unlocked. Body `{"x": <number>, "y": <number>}` — absolute viewport coordinates
+(`src/gate/page.mjs` `tapAt`). Counts as a real action for the idle timer and increments
+`status.taps`. Response `200 {"ok":1}`.
 
-Request `{"dy": number}` → `mouse.wheel(0, +dy || 0)`. 200 `{"ok":1}` (`legacy/remote_login.mjs:488`).
+```
+POST /<phoneToken>/tap {"x":10,"y":20}   → 200 {"ok":1}     (locked: 403 {"error":"locked"})
+```
 
-### 2.18 `POST /<token>/back` — P
+### POST /type
 
-`page.goBack({waitUntil:"domcontentloaded", timeout:15000})`, errors swallowed.
-200 `{"ok":1}` (`legacy/remote_login.mjs:518-520`).
+Role P, unlocked. Body `{"text": "...", "enter"?: true}` — text capped at 200 chars, typed with
+real key events (15 ms delay); `enter` additionally presses Enter. The text is never echoed or
+logged. Response `200 {"ok":1}` (`src/gate/server.mjs` `handleType`).
 
-### 2.19 `POST /<token>/goto` — P
+```
+POST /<phoneToken>/type {"text":"typed","enter":true}   → 200 {"ok":1}
+```
 
-Request `{"site": string}`. The site must be a key of the hard-coded `SITES` map
-(login URLs, `legacy/remote_login.mjs:49`) and, in vault mode, in the current `SELECTED`
-(`legacy/remote_login.mjs:119-123`); otherwise 400 `{"error":"site"}`. Navigates to
-`SITES[site]` (domcontentloaded, 30 s, errors swallowed). 200 `{"ok":1}`
-(`legacy/remote_login.mjs:521-525`).
+### POST /key
 
-### 2.20 `POST /<token>/nav` — A
+Role P, unlocked. Body `{"key": "Enter"}` — one key press. Response `200 {"ok":1}`.
 
-Request `{"url": string}`. Must pass `okHost` (https + hostname matches
-`ACTIVE_HOSTS`, `legacy/remote_login.mjs:66`) else 400 `{"error":"host not allowed"}`.
-`page.goto(url, {domcontentloaded, 30s})`, errors swallowed.
-200 `{"ok":1, "url": "<current url without query>"}` (`legacy/remote_login.mjs:526-529`).
-403 until open. The navigation guard (§ threat-model) still judges the target.
-
-### 2.21 `POST /<token>/apiget` — A
-
-Request `{"url": string}`. Behaviour (`legacy/remote_login.mjs:530-551`):
-
-- unparseable URL → 400 `{"error":"bad url"}` (`legacy/remote_login.mjs:531`);
-- the URL must have exactly one hard-coded API origin, no username/password, and a
-  pathname matching a fixed read-only endpoint regex (dot-segments are resolved by
-  `URL`, so `/../` and `%2e%2e` cannot climb out) — else
-  400 `{"error":"read-only whitelist"}` (`legacy/remote_login.mjs:533-535`);
-- needs a previously captured API request carrying an `organizationid` header, else
-  409 `{"error":"no api request captured yet: open any page first"}`
-  (`legacy/remote_login.mjs:537-538`);
-- performs the fetch **inside the page** with `credentials:"include"` and headers
-  `{accept, organizationid, native?}` taken from the captured request
-  (`legacy/remote_login.mjs:539-545`);
-- 200 `{"status": <http status>, "len": <body length>, "saved": "<NNNN.json>" | null}` —
-  the response body is never echoed to the caller; it is written to `NNNN.json` in OUT
-  only if status 200, length > 400 and the body is not token-/PII-shaped
-  (`legacy/remote_login.mjs:546-548`).
-
-### 2.22 `POST /<token>/pair` — P
-
-If `doneOnce || unlocking` → 403 `{"error":"pairing closed"}` (`legacy/remote_login.mjs:554`).
-Otherwise `pairGen++`, `loggedIn=false`, `agentGate=false`, `state="locked"`, and in
-vault mode `ctx.clearCookies()`; logs `new pairing: agent routes locked`;
-200 `{"ok":1}` (`legacy/remote_login.mjs:553-559`). Called by the UI server on every pairing
-(`legacy/remote_ui.mjs:552`). Note: a successful `unlock` sets `doneOnce=true`
-(`legacy/remote_login.mjs:600`), so in vault mode `pair` works only before the first unlock.
-
-### 2.23 `POST /<token>/unlock` and `POST /<token>/unlock-vaultkey` — P
-
-Vault mode only; the TOTP/passphrase check happens in the UI server first
-(`legacy/remote_ui.mjs:130-150`). Request:
-
-- `unlock`: `{"passphrase": string 12..256 chars, "sites"?: string[]}`
-- `unlock-vaultkey`: `{"vaultKey": "<base64 of exactly 32 bytes>", "sites"?: string[]}`
-- `sites`: absent = all known keys; else unique known keys, at least one
-  (`parseSites`, `legacy/remote_vault.mjs:231-237`); invalid → 403 `{"error":"no"}`
-  (`legacy/remote_login.mjs:564`).
-
-Behaviour (`legacy/remote_login.mjs:560-609`): every failure is the same
-403 `{"error":"no"}`. In order: vault mode required and `state === "locked"` and not
-already unlocking (`legacy/remote_login.mjs:563`); `profile.vault` must exist — never unlock
-without one, no silent re-keying (`legacy/remote_login.mjs:566`); decrypt the vault with the
-raw key (`decryptVaultWithRawKey`) or the passphrase (`decryptVaultWithKey`,
-`legacy/remote_vault.mjs:47-60,155-166`) (`legacy/remote_login.mjs:582-583`); the secrets are nulled
-in the request body and only the derived key is kept (`legacy/remote_login.mjs:585`);
-`setSelection(sites)` sets `SELECTED`/`ACTIVE_HOSTS`/`SSO_HOSTS` for this window
-(`legacy/remote_login.mjs:119-123,587`); the browser is launched here (locked mode has no
-browser) with the vault's fingerprint if it passes `validFingerprint`
-(`legacy/remote_login.mjs:589-590,300-309`); `loadState` applies only cookies/origins of the
-selected families (`legacy/remote_login.mjs:593,338-349`); if a pairing happened meanwhile
-the unlock aborts and drops the browser (`legacy/remote_login.mjs:594-596`); then
-`vkey/vsalt` are committed, `baseState` = the full decrypted state (for merge-on-save),
-`state="unlocked"`, `agentGate = loggedIn = (restored cookies > 0)`, `doneOnce=true`,
-`expiresAt = now + UNLOCK_MS` with a hard-stop `shutdown` timer
-(`legacy/remote_login.mjs:597-602`); finally the landing page (`START_SITE` if selected, else
-first selected) is navigated to **and awaited** before answering
-(`legacy/remote_login.mjs:605-606`). Success: 200 `{"ok":1}`.
-A failed/aborted unlock leaves no browser behind (`dropBrowser`,
-`legacy/remote_login.mjs:311-316,608`).
-
-### 2.24 `POST /<token>/lock` — P
-
-200 `{"ok":1}`, then `shutdown("lock requested")` — saves the vault first if unlocked
-(`legacy/remote_login.mjs:611,351-358`). Works in every state (gates exempt `lock`,
-`legacy/remote_login.mjs:419,421`).
-
-### 2.25 `POST /<token>/done` — P
-
-Vault mode: requires `state==="unlocked"` else 403 `{"error":"locked"}`; then
-`await saveVault()` (merge + atomic encrypted write, `legacy/remote_login.mjs:320-336`).
-Sets `agentGate=true, loggedIn=true, doneOnce=true, doneCount++, doneAt=<ISO>`;
-logs `user marked logged-in`; 200 `{"ok":1}` (`legacy/remote_login.mjs:612-616`).
-
-### 2.26 `POST /<token>/login` — P
-
-Vault mode only: requires `state==="unlocked"` else 403 `{"error":"locked"}`
-(in legacy mode always 403). Sets `agentGate=false, loggedIn=false`
-("manual login: agent routes locked"); 200 `{"ok":1}` (`legacy/remote_login.mjs:617-620`).
-
-### 2.27 `POST /<token>/close` — A
-
-200 `{"ok":1}`, then `shutdown("close requested")` (`legacy/remote_login.mjs:621-622`).
-Explicitly exempt from the agent locked gate, so it works while locked
-(`legacy/remote_login.mjs:418,421`). Phone role cannot call it (not in `PHONE_ROUTES`,
-`legacy/remote_login.mjs:277,416`).
-
-### 2.28 `POST /<token>/click` — A, `[DEV]`
-
-Request `{"text"? , "selector"?, "exact"?, "nth"?}`. Neither text nor selector →
-400 `{"error":"text or selector"}`; page host not in `okHost` →
-400 `{"error":"page host not allowed"}` (`legacy/remote_login.mjs:491-493`). Clicks by visible
-text or CSS selector (nth, timeout 8000). 200 `{"ok":1,"url":...}` or
-`{"ok":0,"error":"<first line, ≤200 chars>"}` (`legacy/remote_login.mjs:489-497`).
-
-### 2.29 `POST /<token>/insert` — A, `[DEV]`
-
-Request `{"text": string 1..6000 chars, "selector"?, "nth"?, "clear"?}`.
-Invalid text → 400 `{"error":"text"}`; host check as `click` →
-400 `{"error":"page host not allowed"}` (`legacy/remote_login.mjs:500-503`). Optionally focuses
-the element, optionally clears it (`Control+A`+`Backspace`), then real key events
-`keyboard.type(text, {delay:4})` — never submits on its own. 200 `{"ok":1}` or
-`{"ok":0,"error":...}`; the text is never echoed back (`legacy/remote_login.mjs:498-509`).
-
-### 2.30 `POST /<token>/fetch` — A, `[DEV]`
-
-Request `{"url", "method"? (default GET), "headers"?, "body"? (string or JSON)}`.
-`!okHost(url) || !devUrlOk(url)` → 400 `{"error":"host not allowed"}`
-(`legacy/remote_login.mjs:511`). Replays the request from inside the page with
-`credentials:"include"` (the page's own cookies/origin/CORS). 200
-`{"status", "headers", "body" (≤50000 chars)}` or `{"error":...}`
-(`legacy/remote_login.mjs:510-517`).
-
-### 2.31 Capture side effects (response listener, not a route)
-
-A `page.on("response")` handler writes captures to OUT (`legacy/remote_login.mjs:237-263`):
-nothing is captured while `!loggedIn` (`legacy/remote_login.mjs:249`); URLs matching
-`SKIP_URL` (auth/login/token/… substrings, `legacy/remote_login.mjs:79`) are skipped; only
-`content-type` containing `json`; request postData matching `SENSITIVE_BODY`
-(`legacy/remote_login.mjs:80`) is skipped; bodies < 150 bytes dropped; token-shaped or
-PII-shaped bodies (`TOKENISH`/`hasPii`, `legacy/remote_login.mjs:82-88`) dropped. Survivors are
-written as `NNNN.json` and indexed in `index.jsonl` with names only
-(`legacy/remote_login.mjs:254-261`). A second listener records the _shape_ (method, path,
-query/header/body key names, status, response key names, length; only a numeric id
-value) of API calls to one hard-coded site host into `api_log.jsonl`
-(`legacy/remote_login.mjs:208-222`). A third listener (`[DEV]` only) appends full
-request/response detail of the dev-scope site to `dev_log.jsonl`
-(`legacy/remote_login.mjs:224-235`).
-
-### 2.32 Route × state matrix — gate server
-
-Vault mode columns: **L** = locked (no browser), **U** = unlocked but agent shut
-(no restored session, no `done` yet), **O** = agent open (`done` pressed or session
-restored at unlock). Legacy mode: **pre**/**post** = before/after `done`.
-
-| route                                               | role | L               | U                                             | O                          | legacy pre            | legacy post          |
-| --------------------------------------------------- | ---- | --------------- | --------------------------------------------- | -------------------------- | --------------------- | -------------------- |
-| `GET ""`                                            | P    | 200             | 200                                           | 200                        | 200                   | 200                  |
-| `GET frame`                                         | P    | 403 `locked`    | 200                                           | 200                        | 403*                  | 200                  |
-| `GET status`                                        | P/A  | 200             | 200                                           | 200                        | 200                   | 200                  |
-| `GET snap/text/probe/auth/headers/reqkeys/captures` | A    | 403 `locked`    | 403 `locked`                                  | 200                        | 403 `…done…`          | 200                  |
-| `GET cookies/storage/reqlog` `[DEV]`                | A    | 403 `locked`    | 403 `locked`                                  | 200                        | 403                   | 200                  |
-| `POST tap/type/key/scroll/back/goto`                | P    | 403 `locked`    | 200                                           | 200                        | 403*                  | 200                  |
-| `POST done`                                         | P    | 403 `locked`    | 200 (saves vault)                             | 200                        | 200 (opens the agent) | 200                  |
-| `POST login`                                        | P    | 403 `locked`    | 200 (re-locks agent)                          | 200                        | 403 `locked`          | 403 `locked`         |
-| `POST pair`                                         | P    | 200 (re-locks)  | 403 `pairing closed` (doneOnce set at unlock) | 403 `pairing closed`       | 200                   | 403 `pairing closed` |
-| `POST unlock`, `POST unlock-vaultkey`               | P    | 200 or 403 `no` | 403 `no`                                      | 403 `no`                   | 403 `no`              | 403 `no`             |
-| `POST lock`                                         | P    | 200 + shutdown  | 200 + shutdown                                | 200 + shutdown             | 200 + shutdown        | 200 + shutdown       |
-| `POST nav`, `POST apiget`                           | A    | 403 `locked`    | 403 `locked`                                  | 200/400/409 per §2.20–2.21 | 403 `…done…`          | 200/400/409          |
-| `POST click/insert/fetch` `[DEV]`                   | A    | 403 `locked`    | 403 `locked`                                  | 200/400                    | 403                   | 200/400              |
-| `POST close`                                        | A    | 200 + shutdown  | 200 + shutdown                                | 200 + shutdown             | 200 + shutdown        | 200 + shutdown       |
-
-Phone routes are never gated by `loggedIn`/`agentGate` in legacy mode: the locked gates
-at `legacy/remote_login.mjs:418-419` apply to the agent role (gate 2) and, in vault mode only,
-to the phone role (gate 3). So in legacy mode `frame`, `tap`, … answer 200 even
-pre-done; only agent routes get 403 `{"error":"the user has not pressed done yet"}`
-(`legacy/remote_login.mjs:418`).
-
-## 3. UI server routes — `remote_ui.mjs` (port 9341)
-
-This server is the only component meant to be exposed (via `tailscale serve`).
-It serves the phone page and proxies **only** the phone allow-list to the gate;
-`unlock`/`enroll`/`passkey-*` are handled locally (the vault gate).
-
-### 3.1 Per-request checks (before any routing, `legacy/remote_ui.mjs:535-542`)
-
-- `Host` header (lowercased, **including the port**) must be in the `UI_HOSTS` set,
-  else `421` (DNS-rebinding guard) (`legacy/remote_ui.mjs:537-538`; `UI_HOSTS` built by the
-  supervisor at `legacy/remote_supervisor.mjs:50`).
-- If `Sec-Fetch-Site` is present it must be `same-origin` or `none`, else `403`
-  (`legacy/remote_ui.mjs:539-540`).
-- The route is the first path segment; `""` = root (`legacy/remote_ui.mjs:542`).
-
-### 3.2 `GET /?k=<PAIR_KEY>` — none (pairing)
-
-`GET /` without `k`: if a valid session cookie exists → the page (§3.3); else
-403 text `pair link required` (`legacy/remote_ui.mjs:567`). `POST /` → 405 (`legacy/remote_ui.mjs:545`).
-
-With `k` (`legacy/remote_ui.mjs:546-566`):
-
-- already paired → 302 `/` (`legacy/remote_ui.mjs:548`);
-- otherwise requires all of: not `pairingClosed`, `now - T0 < PAIR_WINDOW_MS`
-  (`PAIR_WINDOW_MIN`, default 15 min from process start), `pairings < MAX_PAIRINGS`
-  (`MAX_PAIRINGS` env, **default 1 — first pairing wins**), and constant-time
-  `eq(k, PAIR_KEY)` (`legacy/remote_ui.mjs:48-49,51,549`). `PAIR_KEY` must be 24–64 hex or
-  the process exits 2 (`legacy/remote_ui.mjs:25,29`);
-- the pairing count is incremented **before** the upstream call, so concurrent
-  requests cannot exceed `MAX_PAIRINGS` (`legacy/remote_ui.mjs:550`);
-- the server first POSTs `/{PHONE}/pair` to the gate over loopback — every pairing
-  re-locks the agent routes; if that fails (or pairing got closed meanwhile) the count
-  is rolled back and the answer is 403 `pair link expired or already used`
-  (`legacy/remote_ui.mjs:552-554`);
-- on success a new session is minted: `SESS = crypto.randomBytes(24).toString("hex")`,
-  replacing any previous session, and the answer is
-  `302 Location: /` with
-  `Set-Cookie: s=<48 hex>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=14400`
-  (`legacy/remote_ui.mjs:555-558`). The cookie is persistent (4 h cap) so the companion app
-  can reopen without a new link; the server-side `SESS` dies with the process
-  (comment, `legacy/remote_ui.mjs:557`);
-- wrong key / expired window / used up → 403 `pair link expired or already used`,
-  and a wrong key never consumes a pairing (`legacy/remote_ui.mjs:564-565`);
-- upstream unreachable → 502 `upstream` (`legacy/remote_ui.mjs:560`).
-
-After a successful `POST done` is proxied (200), `pairingClosed = true` — no new
-pairing ever again in this process (`legacy/remote_ui.mjs:605`).
-
-### 3.3 `GET /` — paired session required
-
-200 `text/html`: the phone page `UI` (inline HTML+JS template, `legacy/remote_ui.mjs:281-533`)
-with headers `cache-control: no-store`, `x-content-type-options: nosniff`,
-`referrer-policy: no-referrer`, and
-`Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
-(`legacy/remote_ui.mjs:568-570,54`).
-
-### 3.4 `GET /open` — none (presence probe)
-
-No session cookie needed (checked before the session gate, `legacy/remote_ui.mjs:575` vs
-`legacy/remote_ui.mjs:584`); the Host check still applies. Proxies the gate's `/status` over
-loopback and answers 200 `{"open": <state=="unlocked">, "until": <expiresAt|null>}` —
-nothing else (no host/title/sites) (`legacy/remote_ui.mjs:575-583`).
-
-### 3.5 `GET /finish` — paired session required
-
-302 `Location: <hard-coded companion-app URL scheme>` (one app-specific scheme,
-`legacy/remote_ui.mjs:586`) — bounces the in-app browser view after Done. Without a session
-→ 403 (`legacy/remote_ui.mjs:584`).
-
-### 3.6 `GET /frame`, `GET /status` — paired session; proxied
-
-Forwarded to the gate as `GET /<PHONE_TOKEN>/<route>` over `127.0.0.1:UPSTREAM_PORT`;
-only `content-type`, `x-vw`, `x-vh` are taken from the upstream response, plus
-`cache-control: no-store` and `x-content-type-options: nosniff` are set
-(`legacy/remote_ui.mjs:587,56-69`). Upstream error → 502 `upstream` (`legacy/remote_ui.mjs:66`).
-
-### 3.7 `GET /mode` — paired session
-
-200 `{"enrolled": <totp.enc exists>, "passkey": {"credentialId","rpId","prfSalt"} | null}`
-— never the wrapped key (`legacy/remote_ui.mjs:588-591,95`).
-
-### 3.8 `GET /enroll` — paired session
-
-- 404 `{"error":"no"}` if enrollment is closed (either `totp.enc` or `profile.vault`
-  exists — a deleted `totp.enc` must not silently replace the vault)
-  (`legacy/remote_ui.mjs:592,250-251,156`);
-- 403 `{"error":"no"}` while locked out (`legacy/remote_ui.mjs:252`);
-- else 200 `{"secret": "<base32, 32 chars>", "uri": "otpauth://…"}` (`legacy/remote_ui.mjs:253-254`).
-  The secret is generated once per process and kept in memory only
-  (`ENROLL_SECRET`, `legacy/remote_ui.mjs:78,253`).
-
-### 3.9 `POST /<route>` — paired session, Origin + Content-Type checks
-
-Route must be in `POST_ROUTES = {tap, type, key, scroll, goto, back, done, login, lock}`
-(proxied) or `OWN_POST = {unlock, enroll, passkey-add, passkey-unlock, passkey-remove}`
-(handled locally) (`legacy/remote_ui.mjs:43-44,593`); anything else → 404
-(`legacy/remote_ui.mjs:608`). Checks in order:
-
-- `Origin` must equal `"https://" + Host` — or `"http://" + Host` only when
-  `TS_SERVE_PORT` is unset (local test hook `LOCAL_HTTP_ORIGIN`, `legacy/remote_ui.mjs:40,594`) —
-  else 403;
-- `Content-Type` must match `/^application\/json\b/i` else 415 (`legacy/remote_ui.mjs:595`);
-- body > 4096 chars → 413 (`legacy/remote_ui.mjs:597`).
-
-#### 3.9.1 Proxied routes — `POST_ROUTES`
-
-The body is forwarded verbatim to `POST /<PHONE_TOKEN>/<route>` on the gate
-(`legacy/remote_ui.mjs:605`); the gate's response status/headers/body are relayed.
-Special case: `done` with upstream 200 sets `pairingClosed = true`
-(`legacy/remote_ui.mjs:605`).
-
-#### 3.9.2 `POST /unlock` — handled locally (vault gate), NOT proxied
-
-Request `{"code": "<6 digits>", "passphrase": "<12..256 chars>", "sites"?: string[]}`
-(`legacy/remote_ui.mjs:137-138`). Steps (`legacy/remote_ui.mjs:130-150`):
-
-1. `gateBusy` serialises attempts (parallel requests cannot race past the lockout)
-   (`legacy/remote_ui.mjs:78,132-133`);
-2. persistent lockout check (`isLockedOut`, `legacy/remote_ui.mjs:135`);
-3. shape checks → refusal (`legacy/remote_ui.mjs:138`);
-4. open `totp.enc` **with the passphrase** (scrypt key of its own salt) — a wrong
-   passphrase is the same refusal + failure count as a wrong code
-   (`openTotp`, `legacy/remote_ui.mjs:81-87,140`);
-5. `verifyTotp(secret, code, now, lastCounter)` — RFC 6238, ±1 step window,
-   `counter <= lastCounter` is rejected as a replay, all candidates compared
-   constant-time (`legacy/remote_vault.mjs:264-274`; called at `legacy/remote_ui.mjs:143`);
-6. the new `lastCounter` is persisted (same key+salt, fresh IV, atomic write) **before**
-   anything else (`persistCounter`, `legacy/remote_ui.mjs:89-91,144`); if persisting fails the
-   code is refused;
-7. only then `{passphrase, sites}` is forwarded over loopback to the gate's
-   `POST /<PHONE>/unlock` (`forwardUnlock`, `legacy/remote_ui.mjs:111-119,147`); non-200 counts
-   as a failure;
-8. success → `clearFailures` + `pairingClosed = true`, 200 `{"ok":1}`
-   (`legacy/remote_ui.mjs:148-150`).
-
-Every failure: padded to a fixed 2500 ms (`GATE_DELAY_MS`, `legacy/remote_ui.mjs:75-76`) so
-the failing step is not timing-visible, then 403 `{"error":"no"}`
-(`refuse`, `legacy/remote_ui.mjs:103-109`); the failure is recorded in `lockout.json`
-(`recordFailure`: 3 consecutive failures → lockout `15 min × 2^k` (k = previous
-lockouts), cap 24 h — `legacy/remote_vault.mjs:296-314`); on the failure that triggers the
-lockout, `burn()` nulls the session, sets `pairingClosed` and exits the process after
-300 ms (`legacy/remote_ui.mjs:99-101,105-109`) — the supervisor then tears the whole stack
-down (`legacy/remote_supervisor.mjs:80-81`). The code, the passphrase and which step failed
-are never logged (comment + code, `legacy/remote_ui.mjs:73,107-108`).
-
-#### 3.9.3 `POST /enroll` — handled locally
-
-Request `{"code": "<6 digits>", "passphrase": string, "passphrase2": string}`
-(`legacy/remote_ui.mjs:263`). Requires enrollment open and `ENROLL_SECRET` present
-(`legacy/remote_ui.mjs:258`); lockout check (`legacy/remote_ui.mjs:261`);
-`passphrase === passphrase2` and `strongPass` (≥20 chars, ≤256, no whitespace, ≥3 of
-lowercase/uppercase/digit/symbol — `legacy/remote_ui.mjs:152-153`) else
-**400 `{"error":"weak"}` which is NOT counted as a failure** (`legacy/remote_ui.mjs:264`);
-`verifyTotp(ENROLL_SECRET, code, now, -1)` (`legacy/remote_ui.mjs:265`); then writes
-`totp.enc` (secret + verified counter, encrypted under the passphrase) and an **empty**
-`profile.vault` under the same passphrase (`legacy/remote_ui.mjs:267-270`) — if the second
-write fails the first is rolled back (`legacy/remote_ui.mjs:271`); write error →
-500 `{"error":"store"}`. Success → 200 `{"ok":1}`, `clearFailures` (`legacy/remote_ui.mjs:274-276`).
-
-#### 3.9.4 `POST /passkey-add` — handled locally
-
-Request `{"code", "passphrase", "credentialId": /^[A-Za-z0-9_-]{16,300}$/,
-"prfOutput": base64 ≥32 bytes, "prfSalt": base64 ≥16 bytes, "rpId": /^[a-z0-9.-]{1,253}$/,
-"counter"?}` (`legacy/remote_ui.mjs:166-170`). Requires `profile.vault` to exist
-(`legacy/remote_ui.mjs:172`), opens `totp.enc` with the passphrase, verifies the TOTP
-(replay-protected, counter persisted) — **both factors once** (`legacy/remote_ui.mjs:174-178`),
-then derives the vault key from `profile.vault` itself (its own salt — different from
-`totp.enc`'s salt, which is why the key that opens `totp.enc` does NOT open the vault)
-(`legacy/remote_ui.mjs:182`), computes `kek = HKDF-SHA256(prfOutput, prfSalt, <fixed app label>, 32)`
-(`prfWrappingKey`, `legacy/remote_vault.mjs:121-124`), wraps the 32-byte vault key under it
-with AES-256-GCM (AAD = fixed 4-byte label; layout `iv(12)|tag(16)|ct(32)`)
-(`wrapVaultKey`, `legacy/remote_vault.mjs:126-132`), and writes `passkey.enc` as **plain JSON**
-`{"v":1,"credentialId","rpId","prfSalt","wrap","counter","createdAt"}` atomically
-(`legacy/remote_ui.mjs:185-188`). All key material is zeroed afterwards (`legacy/remote_ui.mjs:190-198`).
-Success → 200 `{"ok":1}` + `clearFailures` (`legacy/remote_ui.mjs:198-199`).
-
-#### 3.9.5 `POST /passkey-unlock` — handled locally
-
-Request `{"prfOutput": base64 ≥32 bytes, "sites"?, "counter"?}` (`legacy/remote_ui.mjs:209-211`).
-Reads `passkey.enc`, derives `kek` from the PRF output + stored salt, unwraps the vault
-key (`unwrapVaultKey`, `legacy/remote_vault.mjs:134-143`; called at `legacy/remote_ui.mjs:214`) —
-a different passkey / tampered file is the same generic refusal as a wrong code —
-then forwards **only the unwrapped 32-byte key** to the gate's
-`POST /<PHONE>/unlock-vaultkey` (`forwardVaultKey`, `legacy/remote_ui.mjs:121-129,216`).
-The assertion counter is recorded but never relied on (no public key is held)
-(`legacy/remote_ui.mjs:218`). Success → 200 `{"ok":1}`, `clearFailures`, `pairingClosed=true`
-(`legacy/remote_ui.mjs:225-227`).
-
-#### 3.9.6 `POST /passkey-remove` — handled locally
-
-Request `{"code", "passphrase"}`; verifies TOTP + passphrase (counter persisted),
-then deletes `passkey.enc` and its `.bak` (`legacy/remote_ui.mjs:230-248,97`).
-200 `{"ok":1}`.
-
-### 3.10 UI route × state matrix
-
-States: **N** = no valid session cookie; **S** = valid session; **C** = pairing closed
-(after `done` or after a successful `unlock`/`passkey-unlock` — `legacy/remote_ui.mjs:148,225`).
-
-| route               | method | N                                                                     | S                        | C               |
-| ------------------- | ------ | --------------------------------------------------------------------- | ------------------------ | --------------- |
-| `/?k=…`             | GET    | 302 + cookie if key valid, in window, uses left; else 403             | 302 `/`                  | 403             |
-| `/`                 | GET    | 403 `pair link required`                                              | 200 page                 | 200 page        |
-| `/open`             | GET    | 200 `{open,until}` (Host check still applies)                         | 200                      | 200             |
-| `/finish`           | GET    | 403                                                                   | 302 app scheme           | 302             |
-| `/frame`, `/status` | GET    | 403                                                                   | proxied                  | proxied         |
-| `/mode`             | GET    | 403                                                                   | 200                      | 200             |
-| `/enroll`           | GET    | 403                                                                   | 200 / 404 / 403 per §3.8 | same            |
-| `POST /tap          | type   | key                                                                   | scroll                   | goto            | back | done | login                                                                                                       | lock`                                             | POST | 403 | proxied (Origin+JSON checks first: 403/415/413) | proxied; `done`→200 closes pairing |
-| `POST /unlock       | enroll | passkey-add                                                           | passkey-unlock           | passkey-remove` | POST | 403  | local vault gate (2.5 s pad; 403 `{"error":"no"}` / 400 `{"error":"weak"}` / 500 `{"error":"store"}` / 200) | same, but `unlock` success impossible once closed |
-| anything else       | any    | 404 (after Host check; 421 wrong Host, 403 cross-site Sec-Fetch-Site) | 404                      | 404             |
-
-## 4. Notes and contradictions with the author notes
-
-- The supervisor header comment says the pairing link "works at most twice"
-  (`legacy/remote_supervisor.mjs:11`), but the code default is `MAX_PAIRINGS = 1`
-  (`legacy/remote_ui.mjs:48`) and the supervisor never sets `MAX_PAIRINGS`. **The code wins:
-  one use by default.**
-- `remote_login.mjs`'s own usage comment says `TTL_MIN=120` (`legacy/remote_login.mjs:5`) but
-  the standalone default is 240 min (`legacy/remote_login.mjs:38`); the supervisor passes
-  `TTL_MIN || 120` (`legacy/remote_supervisor.mjs:84`). Effective default under the
-  supervisor: 120 min.
-- `DEV_MODE` is **on by default** in the legacy gate (`DEV_MODE !== "0"`,
-  `legacy/remote_login.mjs:282`); PLAN §5.4 splits this into `agent.input` (default true) and
-  `agent.unsafeCredentialAccess` (default false) — a deliberate behaviour change, not
-  a doc error.
-- The legacy `GET /<token>/` page and `remote_ui`'s page are served from inline
-  template literals; the known hazard (backslashes eaten by the template literal,
-  invisible to `node --check`) is documented in PLAN §I10 and guarded by
-  `legacy/page_load_check.mjs`.
+```
+POST /<phoneToken>/key {"key":"Enter"}   → 200 {"ok":1}
+```
+
+### POST /scroll
+
+Role P, unlocked. Body `{"dy": <number>}` (vertical scroll; `dx` is fixed at 0). Response
+`200 {"ok":1}`.
+
+```
+POST /<phoneToken>/scroll {"dy":120}   → 200 {"ok":1}
+```
+
+### POST /back
+
+Role P, unlocked. Browser history back. Response `200 {"ok":1}`.
+
+```
+POST /<phoneToken>/back {}   → 200 {"ok":1}
+```
+
+### POST /goto
+
+Role P, unlocked. Body `{"site": "<id>"}` — **only a site id from the boot site list that is also
+selected**, never a free URL; anything else answers `400 {"error":"site"}`. The site's `loginUrl`
+from the registry is navigated to (guard-checked first) (`src/gate/server.mjs` `handleGoto`).
+
+```
+POST /<phoneToken>/goto {"site":"alpha"}   → 200 {"ok":1}
+POST /<phoneToken>/goto {"site":"nope"}    → 400 {"error":"site"}
+```
+
+### POST /done
+
+Role P, unlocked. Saves the vault (merge, never losing unselected sites — `src/gate/lifecycle.mjs`
+`createVaultSaver`, `src/vault` merge) and opens the agent routes (`markDone`). Response
+`200 {"ok":1}`; `status` then shows `agent:"open"`, `doneCount` +1, `doneAt` set.
+
+```
+POST /<phoneToken>/done {}   → 200 {"ok":1}
+```
+
+### POST /login
+
+Role P, unlocked. Manual-login mode: re-locks the agent routes without touching the unlock window
+(`markLogin`). Response `200 {"ok":1}`; afterwards agent routes answer `403 {"error":"locked"}` again
+until the next `done`.
+
+```
+POST /<phoneToken>/login {}                        → 200 {"ok":1}
+GET  /<agentToken>/status   (after login)          → 200 ... "agent":"locked" ...
+GET  /<agentToken>/text      (after login)          → 403 {"error":"locked"}
+```
+
+### POST /pair
+
+Role P, both states. Re-locks the agent routes (`markPair`), clears the cached frame. After the
+first unlock (or while an unlock is in flight) it is refused: `403 {"error":"pairing
+closed"}`. Response `200 {"ok":1}`. The UI server calls this internally when issuing a phone session
+(`src/ui/proxy.mjs` `pair`).
+
+```
+POST /<phoneToken>/pair {}    (locked)          → 200 {"ok":1}
+POST /<phoneToken>/pair {}    (after unlock)    → 403 {"error":"pairing closed"}
+```
+
+### POST /unlock
+
+Role P, both states on the wire but effectively only while locked (else `403 {"error":"no"}`).
+Body `{"passphrase": "...", "sites": ["<id>", ...]}` — `sites` must be a subset of the boot site
+list (`src/vault` `parseSites`). The gate derives the vault key from the passphrase (scrypt, AES-256-GCM,
+AAD per blob kind), restores only the selected sites' cookies/origins into a fresh browser, and
+commits the unlock (`src/gate/unlock.mjs`). **Every failure is the same**: `403 {"error":"no"}` —
+wrong passphrase, wrong site list, missing vault, dead browser all look identical. Passphrase
+bounds: 12–256 chars.
+
+```
+POST /<phoneToken>/unlock {"passphrase":"...","sites":["alpha","beta"]}   → 200 {"ok":1}
+POST /<phoneToken>/unlock {"passphrase":"wrong-passphrase-123", ...}        → 403 {"error":"no"}
+POST /<phoneToken>/unlock ...   (already unlocked)                          → 403 {"error":"no"}
+```
+
+### POST /unlock-vaultkey
+
+Role P, same rules as `unlock`. Body `{"vaultKey": "<base64 of the 32-byte key>", "sites": [...]}`.
+This is the passkey path: the UI server unwraps the vault key from `passkey.enc` and forwards only
+the 32-byte key here (`src/ui/proxy.mjs` `forwardVaultKey`, `src/ui/passkey-routes.mjs`
+`handlePasskeyUnlock`); the gate tries it directly against `profile.vault`
+(`src/gate/unlock.mjs` `openVault`). Same generic `403 {"error":"no"}` on any failure.
+
+```
+POST /<phoneToken>/unlock-vaultkey {"vaultKey":"<base64 32-byte key>","sites":["alpha","beta"]}   → 200 {"ok":1}
+POST /<phoneToken>/unlock-vaultkey {"vaultKey":"<wrong base64>", ...}                                → 403 {"error":"no"}
+```
+
+### POST /lock
+
+Role P, both states, does not refresh idle. Answers `200 {"ok":1}` then shuts the gate down
+orderly, saving the vault first when unlocked (`src/gate/server.mjs` handler `lock`,
+`src/gate/lifecycle.mjs` `createShutdown`).
+
+```
+POST /<phoneToken>/lock {}   → 200 {"ok":1}
+```
+
+## Phone UI server routes
+
+The UI server (`src/ui/server.mjs` `createUiServer`, router `src/ui/router.mjs` `createRouter`)
+is the only component meant to be reachable from the phone. Everything below runs **after** the
+per-request guards:
+
+1. **Host allow-list** — the lowercased `Host` header must match `uiHosts` exactly
+   (case-insensitive, port-aware; an entry without a port accepts the bare host or the host at the
+   actual listen port). Failure: `421`. This is the DNS-rebinding guard (`src/ui/boot.mjs`
+   `hostAllowed`).
+2. **`Sec-Fetch-Site`** — when present it must be `same-origin` or `none`, else `403`
+   (`src/ui/server.mjs`).
+3. **URL shape** — origin-form only, at most 2048 chars (`MAX_URL_LENGTH`), no `//` prefix, no
+   encoded separators (`%2f`, `%5c`, `%00`), no raw backslash; the route is the first path
+   segment, extra segments are `404` (`src/ui/server.mjs` `parseTarget`).
+4. **POST checks** — `Origin` must be exactly `https://<Host>` (the `http://<Host>` form only
+   when `remote.mode === "none"`, the loopback case), then `Content-Type` must be
+   `application/json`; failures `403` / `415` (`src/ui/http-helpers.mjs` `postCheckStatus`).
+5. **Body cap** — at most 4096 bytes (`MAX_BODY_BYTES`), enforced for declared and chunked bodies;
+   over-limit: `413` (`src/ui/http-helpers.mjs` `readBody`).
+6. **Connection bounds** — `maxHeaderSize` 16 KiB, `maxHeadersCount` 100, `headersTimeout` 10 s,
+   `requestTimeout` 20 s, `keepAliveTimeout` 5 s (`src/ui/server.mjs` `configureLimits`).
+
+Every response — page, JSON, proxied frame, redirect, error — carries the mandatory headers
+(`src/ui/security-headers.mjs` `SECURITY_HEADERS`):
+
+```
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self';
+  img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Cache-Control: no-store
+```
+
+**Session cookie.** Pairing (`GET /?k=<pairKey>`) mints the one session: `Set-Cookie: s=<48 hex
+chars>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=14400` (`src/ui/session.mjs`
+`SESSION_COOKIE`, `sessionCookie`, `SESSION_MAX_AGE_SECONDS`). The value is 24 random bytes compared
+constant-time over SHA-256 digests (`secretsEqual`); only one session exists at a time and a new
+pairing replaces it. Pairing works `ui.maxPairings` times (default **1**, first pairing wins) within
+`ui.pairWindowMin` minutes (default 15) of process start; a wrong key never consumes a use; every
+successful pairing first calls the gate's `POST /<phoneToken>/pair` (re-locking the agent routes)
+and only then issues the cookie (`src/ui/pairing.mjs` `createPairingManager`, `src/ui/router.mjs`
+`pair`). A successful `unlock`/`passkey-unlock`, a proxied `done` with upstream 200, or a lockout burn
+closes pairing permanently for the process.
+
+**Proxying.** Only `GET /frame`, `GET /status` and `POST /tap|type|key|scroll|goto|back|done|login|lock`
+are forwarded to the gate as `/<phoneToken>/<route>` (`PROXY_GET_ROUTES`, `PROXY_POST_ROUTES` in
+`src/ui/router.mjs`; client in `src/ui/proxy.mjs` `createGateClient`, upstream always
+`127.0.0.1:<gatePort>` with route literals from this repo). Only `content-type`, `x-vw`, `x-vh` are
+relayed back (`src/ui/http-helpers.mjs` `relay`). A dead gate answers `502` text `upstream`. No other
+gate route — in particular no agent route and no `pair`/`unlock-vaultkey` — is reachable through
+the UI server: `GET /snap` with a valid session answers `404`.
+
+### UI: GET /
+
+Pairing link and page. With `?k=<pairKey>`: pairing as above — `302` to `/` with the `Set-Cookie`,
+or `403` text `pair link expired or already used` (closed / expired / uses exhausted / wrong
+key). With a valid session already: `302` to `/`. Without `k` and without a session: `403` text
+`pair link required`. With a session and no `k`: `200 text/html` — the phone page rendered by the
+page module (`renderPage({locale, siteLabels, doneRedirect, nonce})`, `src/ui/router.mjs`
+`servePage`).
+
+```
+GET /?k=<pairKey>            → 302 location: /  set-cookie: s=<48-hex>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=14400
+GET /?k=<wrong>              → 403 "pair link expired or already used"
+GET /  (no session)          → 403 "pair link required"
+GET /  (session)             → 200 text/html <!doctype html>... (phone page)
+```
+
+### UI: GET /open
+
+The only cookie-less route besides pairing. Answers only `{open, until}` (`src/ui/router.mjs`
+`openRoute`): `open` is true when the gate reports `state == "unlocked"`; `until` is the gate's
+`expiresAt` or `null`. A dead gate answers `{open:false, until:null}`. This is a deliberate presence
+probe and reveals nothing else.
+
+```
+GET /open   (gate locked)     → 200 {"open":false,"until":null}
+GET /open   (gate unlocked)   → 200 {"open":true,"until":"<iso-time>"}
+```
+
+### UI: GET /finish
+
+Session required. After Done: `302` to the configured `doneRedirect` if it passes `safeRedirect`
+(`src/ui/router.mjs` `safeRedirect` — parseable URL, ≤ 2048 chars, no userinfo, scheme not in the
+forbidden set, which includes `javascript:`, `data:`, `file:`, `http:`, `blob:`, `about:` and
+other executable/internal schemes), otherwise `200` with a neutral close-the-window page. The
+config-level validator (`src/config-redirect.mjs` `validateRedirect`) additionally requires a
+non-loopback, non-empty host, so `http://localhost...` and host-less values are rejected at load
+time; custom app schemes (e.g. `myapp://done`) and `https://host/...` are allowed.
+
+```
+GET /finish   (doneRedirect null)              → 200 text/html <p>You can close this window.</p>
+GET /finish   (doneRedirect "myapp://done")     → 302 location: myapp://done
+```
+
+### UI: GET /assets
+
+Session required. Exact lookup in the page module's `assets` map (`src/ui/router.mjs` `serveAsset`);
+unknown assets are `404`. Example: `GET /assets/page.js` → `200 text/javascript; charset=utf-8`.
+
+### UI: GET /frame
+
+Session required. Proxied to the gate's `GET /<phoneToken>/frame`; `content-type: image/jpeg`,
+`x-vw`, `x-vh` are relayed. `200 image/jpeg <jpeg-bytes>`.
+
+### UI: GET /status
+
+Session required. Proxied to the gate's `status` — the full status JSON of
+[GET /status](#get-status) (same fields, same meaning).
+
+### UI: GET /mode
+
+Session required. `200 {"enrolled": <bool>, "passkey": {...} | null}` (`src/ui/passkey-routes.mjs`
+`handleMode`). `passkey` is `{credentialId, rpId, prfSalt}` — never the wrapped key or any secret.
+
+```json
+// before / after passkey removal:
+{"enrolled":true,"passkey":null}
+// with a passkey enrolled:
+{"enrolled":true,"passkey":{"credentialId":"AbCdEfGhIjKlMnOpQrSt","rpId":"127.0.0.1","prfSalt":"<base64>"}}
+```
+
+### UI: GET /enroll
+
+Session required. First-run enrollment probe: while neither `totp.enc` nor `profile.vault`
+exists (and no lockout is active) it returns `200 {"secret": "<base32>", "uri": "otpauth://totp/tapin:session-vault?...&issuer=tapin"}`
+(`src/ui/enroll.mjs` `handleEnrollGet`); the secret is generated once per process and lives in
+memory only until the first valid code. Otherwise `404 {"error":"no"}` (already enrolled) or
+`403 {"error":"no"}` (locked out).
+
+```
+GET /enroll   → 200 {"secret":"<base32-secret>","uri":"otpauth://totp/tapin:session-vault?secret=<base32-secret>&issuer=tapin&algorithm=SHA1&digits=6&period=30"}
+```
+
+### UI: POST /unlock
+
+Session required, handled locally by the vault gate (`src/ui/vault-gate.mjs` `handleUnlock`), NOT
+proxied as-is. Body `{"code": "<6 digits>", "passphrase": "...", "sites": ["<id>", ...]}`. Fixed
+order: lockout check → shape check → decrypt `totp.enc` with the passphrase → verify the TOTP code
+(current step ±1, replay-guarded against the persisted counter) → persist the new counter
+**before** forwarding → call the gate's `POST /<phoneToken>/unlock` with `{passphrase, sites}`.
+Success: `200 {"ok":1}` and pairing closes for good. Every failure — wrong code, wrong passphrase,
+malformed body, dead gate — is the same `403 {"error":"no"}`, padded to 2500 ms from request start
+(`PAD_MS`), and counts toward the lockout: three consecutive counted failures start the persistent
+lockout (`lockout.json`) and burn the pairing (session cleared, server closed so the supervisor
+stops the whole stack). Concurrent attempts while one is running are refused without counting
+(`gateBusy`).
+
+```
+POST /unlock {"code":"<6 digits>","passphrase":"...","sites":["alpha","beta"]}   → 200 {"ok":1}
+POST /unlock {"code":"000000", ...}                                               → 403 {"error":"no"}
+```
+
+### UI: POST /enroll
+
+Session required, local. Body `{"code": "<6 digits>", "passphrase": "...", "passphrase2": "..."}`.
+Passphrase policy (`src/ui/vault-input.mjs` `strongPass`): 20–256 chars, no whitespace, at least
+three of lower/upper/digit/symbol. Weak or mismatched passphrase: `400 {"error":"weak"}` (not
+counted as a failure). Wrong code: padded `403 {"error":"no"}` (counted). On success it writes
+`totp.enc` and then an empty `profile.vault` (a failed profile write rolls the TOTP file back) and
+answers `200 {"ok":1}`; store errors answer `500 {"error":"store"}` (`src/ui/enroll.mjs`
+`handleEnrollPost`).
+
+```
+POST /enroll {"code":"<6 digits>","passphrase":"...","passphrase2":"..."}   → 200 {"ok":1}
+```
+
+### UI: POST /passkey-add
+
+Session required, local. Body `{"code": "<6 digits>", "passphrase": "...", "credentialId": "...",
+"rpId": "<request hostname>", "prfOutput": "<base64 ≥32 bytes>", "prfSalt": "<base64 ≥16 bytes>"}`
+(`src/ui/passkey-routes.mjs` `handlePasskeyAdd`). Requires a **fresh TOTP code and the
+passphrase** (both factors once) and an existing `profile.vault`; proves the passphrase opens the
+vault, then wraps the 32-byte vault key under `HKDF-SHA256(prfOutput, prfSalt)` + AES-256-GCM and
+writes `passkey.enc` (plain JSON by design). `rpId` must equal the request's hostname. Success
+`200 {"ok":1}`; any failure is the padded `403 {"error":"no"}`.
+
+```
+POST /passkey-add {...}   → 200 {"ok":1}
+```
+
+### UI: POST /passkey-unlock
+
+Session required, local. Body `{"prfOutput": "<base64>", "sites": [...], "counter"?: <number>}`.
+Derives the wrapping key, unwraps the vault key and forwards ONLY
+`{"vaultKey": "<base64>", "sites": [...]}` to the gate's `POST /<phoneToken>/unlock-vaultkey`
+(`src/ui/passkey-routes.mjs` `handlePasskeyUnlock`, `src/ui/proxy.mjs` `forwardVaultKey`). A wrong
+PRF is one generic padded `403 {"error":"no"}` with the same lockout accounting as a wrong code.
+Success: `200 {"ok":1}` (and pairing closes). The assertion counter is recorded but advisory.
+
+```
+POST /passkey-unlock {"prfOutput":"<base64>","sites":["alpha","beta"],"counter":1}   → 200 {"ok":1}
+```
+
+### UI: POST /passkey-remove
+
+Session required, local. Body `{"code": "<6 digits>", "passphrase": "..."}` — both factors,
+replay-guarded — then deletes `passkey.enc` and its backup. Success `200 {"ok":1}`; failures the
+padded `403 {"error":"no"}` (`src/ui/passkey-routes.mjs` `handlePasskeyRemove`).
+
+```
+POST /passkey-remove {"code":"<6 digits>","passphrase":"..."}   → 200 {"ok":1}
+```
+
+### UI: POST /tap
+
+Session required. Proxied verbatim to the gate's `POST /<phoneToken>/tap` — see
+[POST /tap](#post-tap). `200 {"ok":1}`.
+
+### UI: POST /type
+
+Session required. Proxied to the gate's `type` — see [POST /type](#post-type). `200 {"ok":1}`. The
+typed text crosses the UI server but is never logged or echoed.
+
+### UI: POST /key
+
+Session required. Proxied to the gate's `key` — see [POST /key](#post-key). `200 {"ok":1}`.
+
+### UI: POST /scroll
+
+Session required. Proxied to the gate's `scroll` — see [POST /scroll](#post-scroll).
+`200 {"ok":1}`.
+
+### UI: POST /goto
+
+Session required. Proxied to the gate's `goto` — see [POST /goto](#post-goto). `200 {"ok":1}` or
+the gate's `400 {"error":"site"}`.
+
+### UI: POST /back
+
+Session required. Proxied to the gate's `back` — see [POST /back](#post-back). `200 {"ok":1}`.
+
+### UI: POST /done
+
+Session required. Proxied to the gate's `done` — see [POST /done](#post-done). On upstream `200` the
+UI closes pairing for the rest of the process (`src/ui/router.mjs` `postRoute`).
+
+```
+POST /done {}   → 200 {"ok":1}     (then GET /?k=<pairKey> again → 403 "pair link expired or already used")
+```
+
+### UI: POST /login
+
+Session required. Proxied to the gate's `login` — see [POST /login](#post-login). `200 {"ok":1}`.
+
+### UI: POST /lock
+
+Session required. Proxied to the gate's `lock` — see [POST /lock](#post-lock). `200 {"ok":1}`, then the
+whole stack shuts down.
+
+## Security-relevant behaviour (summary)
+
+- Before the owner presses Done (or an unlock restores a saved session), the agent can call only
+  `status` and `close`; every other agent route answers `403 {"error":"locked"}`. The phone role can
+  never call agent routes and the agent can never call `pair`, `done`, `unlock*`, `lock` — all
+  answer `404 {"error":"route"}`.
+- `agent.input` gates `click`/`insert` (typing and clicking only — never form submission on the
+  agent's own judgment); `agent.unsafeCredentialAccess` gates `cookies`/`storage`/`reqlog`/`fetch`,
+  scoped to exactly ONE site, and is off by default with a startup warning banner.
+- Secrets are never returned: `status` carries no secret; `insert`/`type` never echo the text;
+  unlock failures are the single generic `403 {"error":"no"}`; `mode` never returns the wrapped key;
+  `reqlog` carries names/keys only; `probe` never returns field values; `/open` returns two fields.
+  Tokens ride only in the first path segment of gate URLs, never in headers, logs or error bodies.
+- Navigation is guarded: `nav` and phone `goto` go through `evaluateNavigation`
+  (`src/gate/guard.mjs`) — public HTTPS hosts only, no loopback/LAN/IP-literal/`file:`/tunnel
+  hosts, main frame limited to the selected sites plus their SSO hosts; the engine installs the
+  same policy as a real browser guard at launch.
+- The UI server enforces the Host allow-list (421), `Sec-Fetch-Site`, exact `Origin` + JSON
+  content type on POSTs (403/415), a 4096-byte body cap (413), connection bounds, and the CSP +
+  `nosniff` + `no-referrer` + `no-store` header set on every response; the session cookie is
+  `HttpOnly; Secure; SameSite=Strict`.
+- Three consecutive failed vault-unlock attempts start a persistent lockout and burn the pairing,
+  stopping the whole stack (I5). All local vault answers are padded to 2500 ms so failure kinds are
+  indistinguishable.
+
+## Not in v0.1
+
+These route names from the pre-0.1 codebase are intentionally absent — each hard-coded one site's
+API shapes or widened the attack surface, which is out of scope for a human-gate product:
+
+- `apiget` — replaced for the owner who explicitly opts in by the scoped `fetch` route.
+- `auth`, `headers`, `reqkeys`, `captures` — per-site request/API introspection.
+- `index.jsonl` / `NNNN.json` capture files, `api_log.jsonl`, the request-header capture — on-disk
+  capture side effects; the in-memory `reqlog` (metadata only) is the opt-in replacement.
+- `GET /<phoneToken>/` — the in-gate phone page; the UI server serves the page instead.
+
+## Boot protocol
+
+Not part of this document. The supervisor spawns both children and writes one JSON boot line to
+each child's stdin (secrets only there, never in argv/env); children answer on stdout with
+`{"event":"ready","port":n}` and `{"event":"stopped","reason":...}`. See
+[docs/supervisor.md](supervisor.md), [docs/gate.md](gate.md) and [docs/ui-server.md](ui-server.md).
