@@ -10,7 +10,10 @@ import path from "node:path";
 import test from "node:test";
 
 import { run as startRun } from "../../src/cli/start.mjs";
+import { UsageError } from "../../src/errors.mjs";
 import { createLogger } from "../../src/logger.mjs";
+import { acquireStackLock, releaseStackLock } from "../../src/run/lock.mjs";
+import { processStartTime } from "../../src/run/stack-probe.mjs";
 import { GATE_FAKE, UI_FAKE, testRng } from "./supervisor-harness.mjs";
 
 /**
@@ -164,12 +167,108 @@ test("the lock file is held while the stack runs and gone after a normal stop", 
   }
   const lock = path.join(home, "run", "stack.lock");
   assert.equal(await exists(lock), true, "the lock file exists while the stack runs");
+  const lockRecord = JSON.parse(await readFile(lock, "utf8"));
+  assert.equal(lockRecord.pid, process.pid, "the lock content is published atomically");
   assert.equal(
-    (await readFile(lock, "utf8")).trim(),
-    String(process.pid),
-    "the lock content is published atomically with the pid",
+    lockRecord.pidStart,
+    processStartTime(process.pid),
+    "the lock carries the pid start time so a reused pid is detected",
   );
   sink.handlers.SIGTERM?.();
   assert.equal(await running, 0);
   assert.equal(await exists(lock), false, "the lock file is removed at shutdown");
+});
+
+test("F5: the reviewer interleave cannot let two starts acquire a stale lock", async (t) => {
+  const home = await tmpDir(t);
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  await writeFile(path.join(runDir, "stack.lock"), "999999999\n", { mode: 0o600 });
+  /** @type {number | null} */
+  let innerFd = null;
+
+  assert.throws(
+    () =>
+      acquireStackLock(runDir, {
+        isTapinProcess: (pid) => pid === process.pid,
+        beforeStaleRemove: () => {
+          // The second start races exactly between the first start's probe and its removal.
+          if (innerFd === null) innerFd = acquireStackLock(runDir);
+        },
+      }),
+    (err) => err instanceof UsageError && /live tapin stack already exists/.test(err.message),
+    "the start that probed the stale lock must lose once a fresh lock replaced it",
+  );
+  assert.notEqual(innerFd, null, "the racing start acquired the lock");
+  await releaseStackLock(runDir, innerFd);
+  assert.equal(await exists(path.join(runDir, "stack.lock")), false);
+});
+
+test("F5: two starts racing on a stale lock -> exactly one wins", async (t) => {
+  const home = await tmpDir(t);
+  const stateDir = await tmpDir(t);
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  await writeFile(path.join(runDir, "stack.lock"), "999999999\n", { mode: 0o600 });
+  const a = makeSink();
+  const b = makeSink();
+  const running = [
+    launch(home, stateDir, 19441, 19440, a),
+    launch(home, stateDir, 19451, 19450, b),
+  ];
+  const deadline = Date.now() + 5000;
+  while (
+    Date.now() < deadline &&
+    !a.out.some((l) => l.startsWith("READY")) &&
+    !b.out.some((l) => l.startsWith("READY"))
+  ) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const aReady = a.out.some((l) => l.startsWith("READY"));
+  const bReady = b.out.some((l) => l.startsWith("READY"));
+  assert.equal(Number(aReady) + Number(bReady), 1, `a=${JSON.stringify(a)} b=${JSON.stringify(b)}`);
+  const [aCode, bCode] = await Promise.all([
+    aReady ? Promise.resolve(0) : running[0],
+    bReady ? Promise.resolve(0) : running[1],
+  ]);
+  const loser = aReady ? { code: bCode, err: b.err } : { code: aCode, err: a.err };
+  assert.equal(loser.code, 2, "the loser must exit 2");
+  assert.ok(loser.err.join("").includes("live tapin stack already exists"), loser.err.join(""));
+
+  const winnerSink = aReady ? a : b;
+  const winnerPromise = aReady ? running[0] : running[1];
+  winnerSink.handlers.SIGTERM?.();
+  assert.equal(await winnerPromise, 0);
+  assert.deepEqual(await readdir(runDir), []);
+});
+
+test("F5: releaseStackLock leaves a lock whose content is not this process", async (t) => {
+  const home = await tmpDir(t);
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  const lock = path.join(runDir, "stack.lock");
+  await writeFile(lock, `${JSON.stringify({ pid: 999999999, pidStart: "999" })}\n`, {
+    mode: 0o600,
+  });
+
+  await releaseStackLock(runDir, null);
+
+  assert.equal(await exists(lock), true, "another process's lock must never be deleted");
+});
+
+test("F6: a lock whose pidStart mismatches is stale even when the pid is alive", async (t) => {
+  const home = await tmpDir(t);
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  const lock = path.join(runDir, "stack.lock");
+  await writeFile(lock, `${JSON.stringify({ pid: process.pid, pidStart: "reused-pid-start" })}\n`, {
+    mode: 0o600,
+  });
+
+  const fd = acquireStackLock(runDir);
+  const content = JSON.parse(await readFile(lock, "utf8"));
+  assert.equal(content.pid, process.pid);
+  assert.equal(content.pidStart, processStartTime(process.pid));
+  await releaseStackLock(runDir, fd);
+  assert.equal(await exists(lock), false);
 });

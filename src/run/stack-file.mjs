@@ -29,97 +29,79 @@ export { isTapinProcess } from "./stack-probe.mjs";
  *
  * @typedef {object} StackFile
  * @property {number} pid Pid of the running stack (supervisor) process.
+ * @property {string} [pidStart] Platform start-time fingerprint of that pid (best effort).
  * @property {number} agentPort Port of the gate (agent) HTTP server on 127.0.0.1.
  * @property {string} agentTokenFile Absolute path of the file holding the agent token.
  * @property {string} startedAt ISO timestamp of when the stack was started.
- * @property {string} [instanceId] 32 lowercase hex chars, one per supervisor run.
+ */
+
+/**
+ * A live record returned by `readStackFile`; `verified:false` means the supervisor exists
+ * (pid + identity verified) but its status probe did not answer (F1).
+ *
+ * @typedef {StackFile & { verified?: false }} LiveStackFile
  */
 
 /** Keys a written stack record must have (a token value here would be a leak). */
 const STACK_KEYS = ["agentPort", "agentTokenFile", "pid", "startedAt"];
 /** Optional keys an existing record may carry. */
-const STACK_OPTIONAL_KEYS = ["instanceId"];
-const INSTANCE_ID_RE = /^[0-9a-f]{32}$/;
+const STACK_OPTIONAL_KEYS = ["pidStart"];
 
-/**
- * @param {unknown} err
- * @returns {string}
- */
+/** @param {unknown} err @returns {string} */
 function errMessage(err) {
   return err instanceof Error ? err.message : String(err);
 }
 
-/**
- * @param {string} home
- * @returns {string}
- */
+/** @param {string} home @returns {string} */
 export function stackFilePath(home) {
   return path.join(home, "run", "stack.json");
 }
 
-/**
- * @param {string} home
- * @returns {string}
- */
+/** @param {string} home @returns {string} */
 function runDirPath(home) {
   return path.join(home, "run");
 }
 
-/**
- * @param {string} msg
- * @returns {TapinError}
- */
+/** @param {string} msg @returns {TapinError} */
 function badRecord(msg) {
   return new TapinError(msg, { code: "STACK_RECORD_INVALID" });
 }
 
-/**
- * @param {unknown} value
- * @throws {TapinError}
- */
+/** @param {unknown} value @throws {TapinError} */
 function checkPid(value) {
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
     throw badRecord("pid must be a positive integer");
   }
 }
 
-/**
- * @param {unknown} value
- * @throws {TapinError}
- */
+/** @param {unknown} value @throws {TapinError} */
 function checkPort(value) {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) {
     throw badRecord("agentPort must be an integer in 1..65535");
   }
 }
 
-/**
- * @param {unknown} value
- * @throws {TapinError}
- */
+/** @param {unknown} value @throws {TapinError} */
 function checkTokenFile(value) {
   if (typeof value !== "string" || value.length === 0 || value.includes("\n")) {
     throw badRecord("agentTokenFile must be a non-empty single-line path");
   }
 }
 
-/**
- * @param {unknown} value
- * @throws {TapinError}
- */
+/** @param {unknown} value @throws {TapinError} */
 function checkStartedAt(value) {
   if (typeof value !== "string" || value.length === 0) {
     throw badRecord("startedAt must be a non-empty ISO timestamp string");
   }
 }
 
-/**
- * @param {unknown} value
- * @throws {TapinError}
- */
-function checkInstanceId(value) {
-  if (value !== undefined && (typeof value !== "string" || !INSTANCE_ID_RE.test(value))) {
-    throw badRecord("instanceId must be 32 lowercase hex chars");
+/** @param {unknown} value @throws {TapinError} */
+function checkPidStart(value) {
+  if (
+    value !== undefined &&
+    (typeof value !== "string" || value.length === 0 || value.length > 200 || value.includes("\n"))
+  ) {
+    throw badRecord("pidStart must be a short single-line string");
   }
 }
 
@@ -152,14 +134,11 @@ function assertStackRecord(record) {
   checkPort(r.agentPort);
   checkTokenFile(r.agentTokenFile);
   checkStartedAt(r.startedAt);
-  checkInstanceId(r.instanceId);
+  checkPidStart(r.pidStart);
   return /** @type {StackFile} */ (record);
 }
 
-/**
- * @param {unknown} value
- * @returns {boolean}
- */
+/** @param {unknown} value @returns {boolean} */
 function isStackRecord(value) {
   try {
     assertStackRecord(value);
@@ -241,42 +220,68 @@ function parseStackText(raw, home, logger) {
     logger?.debug("stack file has an invalid shape", { path: stackFilePath(home) });
     return null;
   }
-  if (!isPidAlive(parsed.pid)) {
-    logger?.debug("stack file is stale: pid is not alive", { pid: parsed.pid });
-    return null;
-  }
   return parsed;
 }
 
 /**
  * Read and validate the stack descriptor; returns null when it is missing, malformed, dead
- * (no such pid) or stale (the pid is alive but is not the recorded tapin gate).
+ * (no such pid) or stale (the pid is alive but is not the recorded tapin supervisor).
  *
- * A stale record is removed together with `agent.token`/`pair_link.txt` inside `<home>/run`
- * after one warning; files outside that directory are never touched.
+ * A dead pid or a failed process-identity check is deterministic evidence that the stack is
+ * gone: the record is removed together with `agent.token`/`pair_link.txt` inside
+ * `<home>/run` after one warning; files outside that directory are never touched. A live,
+ * identity-verified stack whose status probe fails is NOT removed (F1): it is returned with
+ * `verified: false` so callers can retry or fall back.
  *
  * @param {string} home Tapin home directory.
  * @param {import("../logger.mjs").Logger} [logger] Optional logger for the null reasons.
  * @param {import("./stack-probe.mjs").ProbeDeps} [deps] Injectable fetch/clock/identity (tests).
- * @returns {Promise<StackFile | null>}
+ * @returns {Promise<LiveStackFile | null>}
  */
 export async function readStackFile(home, logger, deps = {}) {
   const raw = await readStackText(home);
   if (raw === null) return null;
   const parsed = parseStackText(raw, home, logger);
   if (parsed === null) return null;
-  const probe = await probeStack(parsed, deps);
-  if (!probe.live) {
-    logger?.warn("stale tapin stack record removed", {
-      reason: probe.reason ?? "liveness probe failed",
-      path: stackFilePath(home),
-      elapsedMs: probe.elapsedMs,
-    });
-    await removeStaleRunFiles(home, parsed, stackFilePath(home));
-    deps.onStale?.(probe.reason ?? "liveness probe failed");
+  if (!isPidAlive(parsed.pid)) {
+    await cleanStale(home, parsed, "pid is not alive", logger, deps);
     return null;
   }
+  const probe = await probeStack(parsed, deps);
+  if (!probe.live) {
+    await cleanStale(home, parsed, probe.reason ?? "liveness probe failed", logger, deps, probe);
+    return null;
+  }
+  if (!probe.verified) {
+    logger?.warn("tapin stack is running but did not answer the status probe", {
+      reason: probe.reason ?? "status probe failed",
+      path: stackFilePath(home),
+      pid: parsed.pid,
+      elapsedMs: probe.elapsedMs,
+    });
+    return { ...parsed, verified: false };
+  }
   return parsed;
+}
+
+/**
+ * @param {string} home
+ * @param {StackFile} record
+ * @param {string} reason
+ * @param {import("../logger.mjs").Logger | undefined} logger
+ * @param {import("./stack-probe.mjs").ProbeDeps} deps
+ * @param {import("./stack-probe.mjs").ProbeResult} [probe]
+ * @returns {Promise<void>}
+ */
+async function cleanStale(home, record, reason, logger, deps, probe) {
+  logger?.warn("stale tapin stack record removed", {
+    reason,
+    path: stackFilePath(home),
+    pid: record.pid,
+    ...(probe?.elapsedMs === undefined ? {} : { elapsedMs: probe.elapsedMs }),
+  });
+  await removeStaleRunFiles(home, record, stackFilePath(home));
+  deps.onStale?.(reason);
 }
 
 /**

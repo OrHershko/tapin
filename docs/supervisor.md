@@ -26,10 +26,16 @@ tapin start (supervisor, foreground, owns the terminal)
   whether the recorded pid is a live tapin supervisor: live → usage error naming the pid, stale
   → remove and retry once. The lock is removed together with the other run files on every stop
   path.
-- A recorded stack is live only if its pid is a tapin supervisor **and** the gate answers
-  `GET /<token>/status` with the documented shape within 500 ms. A dead pid, a recycled pid or
-  a stranger port is a stale record: `tapin start` proceeds and `tapin close` removes it and
-  prints `nothing to close` (exit 0). The token is never sent before the process identity check.
+- A recorded stack is live when its pid is a tapin supervisor: the pid is alive, its platform
+  start time matches the recorded `pidStart` (when recorded), and its command line is the
+  supervisor entry point (`src/run/supervisor.mjs`, or `src/cli/index.mjs` with `start`). The
+  gate must then answer `GET /<token>/status` within 2 s to be **verified**. A dead pid or a
+  failed process-identity check is deterministic evidence that the stack is gone: the record
+  is removed (`tapin close` prints `nothing to close`, exit 0). A live, identity-verified
+  stack whose status probe fails is **not** stale (F1): its files are kept, `readStackFile`
+  returns it with `verified: false`, `tapin status` warns, `tapin start` refuses with "try
+  again", and `tapin close` falls back to stopping the supervisor pid. The token is never sent
+  before the process identity check.
 - **Secrets never travel in argv or env.** The supervisor writes ONE line of JSON (the boot
   message) plus `\n` to each child's stdin and keeps the pipe open. stdin EOF means the
   supervisor died, and the child shuts down by itself and exits.
@@ -100,38 +106,42 @@ honours `--home` / `home` from the config file.
 
 ## Files written (all under `<home>/run`, dir mode 0700)
 
-| file                | mode         | content                                                                                                                                                                   | removed at shutdown |
-| ------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `run/pair_link.txt` | 0600, atomic | `<baseUrl>/?k=<pairKey>[#<ui.pairFragment>]` + `\n` — **the only place the pair key exists**; never printed or logged, only its path appears on the READY line            | yes                 |
-| `run/stack.json`    | 0600, atomic | `{pid, agentPort, agentTokenFile, startedAt, instanceId}` — never the token itself (enforced by `src/run/stack-file.mjs`); `instanceId` is a fresh 16-byte hex id per run | yes                 |
-| `run/agent.token`   | 0600, atomic | the agent token + `\n` (read fresh by clients on every request)                                                                                                           | yes                 |
-| `run/stack.lock`    | 0600, held   | one-line pid of the supervisor holding the start lock; removed on every stop path                                                                                         | yes                 |
+| file                | mode         | content                                                                                                                                                                                                        | removed at shutdown |
+| ------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `run/pair_link.txt` | 0600, atomic | `<baseUrl>/?k=<pairKey>[#<ui.pairFragment>]` + `\n` — **the only place the pair key exists**; never printed or logged, only its path appears on the READY line                                                 | yes                 |
+| `run/stack.json`    | 0600, atomic | `{pid, pidStart, agentPort, agentTokenFile, startedAt}` — never the token itself (enforced by `src/run/stack-file.mjs`); `pidStart` is the platform process start-time fingerprint used to detect a reused pid | yes                 |
+| `run/agent.token`   | 0600, atomic | the agent token + `\n` (read fresh by clients on every request)                                                                                                                                                | yes                 |
+| `run/stack.lock`    | 0600, held   | `{pid, pidStart}` of the supervisor holding the start lock; removed on every stop path                                                                                                                         | yes                 |
 
 Stale files of a hard-killed previous run are replaced on start. A recorded stack is **live**
-only when its pid looks like a tapin supervisor **and** `GET /<token>/status` answers the
-documented shape within 500 ms. A live pid that fails the check (recycled pid, stranger port,
-wrong token) is removed with `nothing to close`; a dead pid counts as no stack and the next
-start replaces the record. Stale run files are deleted only when they resolve inside
-`<home>/run`.
+when its pid is alive, its recorded `pidStart` matches, and its command line is the supervisor
+entry point. A live pid that fails those deterministic checks (dead pid, recycled pid, wrong
+start time, unrelated command line) is removed with `nothing to close`; a dead pid also counts
+as no stack and the next start replaces the record. A live, identity-verified stack that does
+not answer the 2 s status probe is **unverified but not stale**: the record is kept with
+`verified:false`, `tapin status` warns and tries, `tapin start` refuses with "try again", and
+`tapin close` falls back to SIGTERM/SIGKILL on the supervisor pid. Stale run files are deleted
+only when they resolve inside `<home>/run`.
 
 ## Failure modes and what the supervisor does
 
-| failure                                                | detection                                                                                        | supervisor action                                                                |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| live stack already running                             | `stack.lock` holder + pid identity + authenticated status probe before anything is spawned       | `UsageError` naming the pid, exit 2, nothing started                             |
-| dead-pid stack record                                  | `readStackFile` pid check                                                                        | counts as no stack; the next start replaces it                                   |
-| live-but-unverified record / stale lock                | pid is not a tapin supervisor, status probe fails or lock pid is dead                            | one warning, delete the record inside `run/`, continue                           |
-| bad config file / env / flag                           | `loadConfig` in every command                                                                    | `ConfigError` message + path, exit 2                                             |
-| unknown site id                                        | registry `get(id)`                                                                               | `UsageError` listing known ids, exit 2                                           |
-| tailscale not running / MagicDNS off / HTTPS certs off | `tailscale status --json` (`Self`, `BackendState`, `Self.Online`, `Self.DNSName`, `CertDomains`) | `ConfigError` with a precise reason, exit 2, nothing spawned                     |
-| child never ready                                      | no `{"event":"ready"}` within 20 s (injectable)                                                  | stop-all; error names the child and carries its **redacted** stderr tail; exit 1 |
-| child exits 2 (invalid boot)                           | exit event before ready                                                                          | stop-all; error includes `exited code=2` + stderr tail; exit 1                   |
-| gate or ui dies at runtime                             | exit event after ready                                                                           | stop-all (never restart), exit 1                                                 |
-| tailscale serve probe fails                            | `probeServe` (any HTTP status = answers)                                                         | stop-all incl. `serve off`, exit 1                                               |
-| tailscale serve child exits                            | exit event                                                                                       | stop-all, exit 1                                                                 |
-| SIGINT/SIGTERM/SIGHUP (SIGBREAK on win32)              | signal handlers registered for the run                                                           | stop-all, exit 0; concurrent triggers coalesce into one stop                     |
-| nobody pairs within `ui.pairWindowMin`                 | pair-window watch (below)                                                                        | stop-all, exit 0 (I7)                                                            |
-| supervisor dies hard                                   | children see stdin EOF                                                                           | children shut down cleanly by themselves (gate saves vault, UI closes server)    |
+| failure                                                | detection                                                                                        | supervisor action                                                                                                                              |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| live stack already running                             | `stack.lock` holder + pid identity + authenticated status probe before anything is spawned       | `UsageError` naming the pid, exit 2, nothing started                                                                                           |
+| dead-pid stack record                                  | `readStackFile` pid check                                                                        | counts as no stack; the next start replaces it                                                                                                 |
+| live-but-unverified record / stale lock                | pid is not a tapin supervisor, start time differs or lock pid is dead                            | identity failure: one warning, delete the record inside `run/`, continue; status-probe failure only: keep it and refuse start with "try again" |
+| `tapin close` cannot reach the gate                    | close POST fails/timeouts, record is identity-verified and alive                                 | SIGTERM the supervisor pid, SIGKILL after 3 s, confirm the record is gone; exit 1 if it is not                                                 |
+| bad config file / env / flag                           | `loadConfig` in every command                                                                    | `ConfigError` message + path, exit 2                                                                                                           |
+| unknown site id                                        | registry `get(id)`                                                                               | `UsageError` listing known ids, exit 2                                                                                                         |
+| tailscale not running / MagicDNS off / HTTPS certs off | `tailscale status --json` (`Self`, `BackendState`, `Self.Online`, `Self.DNSName`, `CertDomains`) | `ConfigError` with a precise reason, exit 2, nothing spawned                                                                                   |
+| child never ready                                      | no `{"event":"ready"}` within 20 s (injectable)                                                  | stop-all; error names the child and carries its **redacted** stderr tail; exit 1                                                               |
+| child exits 2 (invalid boot)                           | exit event before ready                                                                          | stop-all; error includes `exited code=2` + stderr tail; exit 1                                                                                 |
+| gate or ui dies at runtime                             | exit event after ready                                                                           | stop-all (never restart), exit 1                                                                                                               |
+| tailscale serve probe fails                            | `probeServe` (any HTTP status = answers)                                                         | stop-all incl. `serve off`, exit 1                                                                                                             |
+| tailscale serve child exits                            | exit event                                                                                       | stop-all, exit 1                                                                                                                               |
+| SIGINT/SIGTERM/SIGHUP (SIGBREAK on win32)              | signal handlers registered for the run                                                           | stop-all, exit 0; concurrent triggers coalesce into one stop                                                                                   |
+| nobody pairs within `ui.pairWindowMin`                 | pair-window watch (below)                                                                        | stop-all, exit 0 (I7)                                                                                                                          |
+| supervisor dies hard                                   | children see stdin EOF                                                                           | children shut down cleanly by themselves (gate saves vault, UI closes server)                                                                  |
 
 Stop-all is idempotent and coalesces concurrent triggers: POST close to the gate with the agent
 token (2.5 s timeout) so the vault is saved before the browser closes, wait ≤ 10 s for the

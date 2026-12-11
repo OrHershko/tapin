@@ -22,7 +22,7 @@ export async function run(argv, options = {}) {
     return EXIT.USAGE;
   }
   const home = await homeFromFlags(flags, env, logger);
-  if (!(await readStackFile(home, logger))) {
+  if (!(await readStackFile(home, logger, options.probeDeps))) {
     logger.warn("no running stack yet; tools will report NO_STACK until `tapin start` runs", {
       home,
     });

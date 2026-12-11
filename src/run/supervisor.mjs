@@ -29,6 +29,7 @@ import {
 import { buildPairLink, writePairLinkFile } from "./links.mjs";
 import { acquireStackLock, releaseStackLock } from "./lock.mjs";
 import { readStackFile, stackFilePath, writeStackFile } from "./stack-file.mjs";
+import { processStartTime } from "./stack-probe.mjs";
 import { stopAll } from "./shutdown.mjs";
 import { defaultExec, probeServe, startServe, tailscaleDnsName } from "./tailscale.mjs";
 import { assertSecrets, mintSecrets } from "./tokens.mjs";
@@ -125,7 +126,6 @@ function createState() {
     secrets: null,
     startedAt: 0,
     pairLinkFile: null,
-    instanceId: "",
     lockFd: null,
     signalFns: new Map(),
   };
@@ -171,6 +171,11 @@ async function preflight(ctx) {
   try {
     const live = await readStackFile(ctx.config.home, ctx.logger, ctx.probeDeps);
     if (live !== null) {
+      if (live.verified === false) {
+        throw new UsageError(
+          `a live tapin stack is running but did not answer the status probe (pid ${live.pid}, ${stackFilePath(ctx.config.home)}); try again, or stop it with: tapin close`,
+        );
+      }
       throw new UsageError(
         `a live tapin stack already exists (pid ${live.pid}, ${stackFilePath(ctx.config.home)}); stop it first with: tapin close`,
       );
@@ -179,7 +184,6 @@ async function preflight(ctx) {
     await chmod(ctx.vaultDir, 0o700);
     const secrets = mintSecrets(ctx.rng);
     assertSecrets(secrets);
-    ctx.state.instanceId = ctx.rng(16).toString("hex");
     const registry = ctx.registry ?? loadSitesDir(ctx.config.sitesDir);
     return { secrets, registry };
   } catch (err) {
@@ -255,12 +259,13 @@ async function bootStack(ctx, secrets, registry) {
   ctx.state.pairLinkFile = await writePairLinkFile(ctx.runDir, link);
   // Write the token before stack.json: a reader that sees the record must be able to probe it.
   await writeAgentToken(ctx.agentTokenFile, secrets.agentToken);
+  const pidStart = processStartTime(process.pid);
   await writeStackFile(ctx.config.home, {
     pid: process.pid,
+    ...(pidStart === null ? {} : { pidStart }),
     agentPort: ctx.state.gatePort,
     agentTokenFile: ctx.agentTokenFile,
     startedAt: new Date(ctx.now()).toISOString(),
-    instanceId: ctx.state.instanceId,
   });
   ctx.print(`READY pair_link_file=${ctx.state.pairLinkFile}`);
   ctx.logger.info("stack ready", {

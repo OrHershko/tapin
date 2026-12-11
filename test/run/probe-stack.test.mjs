@@ -14,26 +14,44 @@ import path from "node:path";
 import test from "node:test";
 
 import { createLogger } from "../../src/logger.mjs";
-import { looksLikeTapinCmdline } from "../../src/run/stack-probe.mjs";
+import {
+  looksLikeTapinCmdline,
+  processStartTime,
+  isTapinProcess,
+} from "../../src/run/stack-probe.mjs";
 import { readStackFile, stackFilePath, writeStackFile } from "../../src/run/stack-file.mjs";
 
 const TOKEN = "ab".repeat(24);
 
-test("the tapin identity matcher accepts relative and absolute entry paths, not strangers", () => {
+test("the tapin identity matcher accepts only the supervisor entry point at argv[1]", () => {
   for (const argv of [
     ["node", "src/cli/index.mjs", "start"],
-    ["node", "/opt/tapin/src/cli/index.mjs", "start"],
+    ["node", "/opt/tapin/src/cli/index.mjs", "start", "--site", "example"],
     ["node", "C:\\tapin\\src\\cli\\index.mjs", "start"],
+    ["node", "/opt/tapin/src/run/supervisor.mjs"],
     ["/usr/local/bin/tapin", "start"],
-    ["node", "test/fixtures/tapin-supervisor-stub.mjs"],
-    // macOS `ps` / Windows CIM return the whole command line as one string.
+    ["/usr/local/bin/tapin.exe", "start"],
+    ["node", "/usr/local/bin/tapin", "start"],
+    // macOS `ps` / Windows CIM return the whole command line as one string. Windows quotes
+    // a script path that contains spaces (an unquoted Program Files path is unparseable).
     ["node.exe  C:\\tapin\\src\\cli\\index.mjs start"],
-    ["node.exe C:\\Program Files\\tapin\\src\\cli\\index.mjs start"],
-    ['"C:\\tools\\tapin.cmd" start'],
+    ['"C:\\Program Files\\nodejs\\node.exe" "C:\\Program Files\\tapin\\src\\cli\\index.mjs" start'],
+    ['"C:\\Program Files\\nodejs\\node.exe" "C:\\Program Files\\tapin\\src\\run\\supervisor.mjs"'],
+    ["node.exe C:\\tapin\\src\\run\\supervisor.mjs"],
   ]) {
     assert.equal(looksLikeTapinCmdline(argv), true, argv.join(" "));
   }
   for (const argv of [
+    // F6: these are NOT the supervisor, even though they contain a tapin-looking word.
+    ["vim", "tapin-todo.md"],
+    ["python3", "tapin-helper.py"],
+    ["node", "/usr/local/bin/tapin", "mcp"],
+    ["/usr/local/bin/tapin", "status"],
+    // The CLI script needs the `start` command; any other command is a different tapin process.
+    ["node", "src/cli/index.mjs"],
+    ["node", "src/cli/index.mjs", "status"],
+    // Only position 1 (after the node binary) is the script; a later argument is data.
+    ["node", "wrapper.mjs", "/opt/tapin/src/cli/index.mjs", "start"],
     ["sleep", "60"],
     ["node", "-e", "setTimeout(() => {}, 60000)"],
     ["node.exe -e setTimeout(() => {}, 60000)"],
@@ -41,6 +59,14 @@ test("the tapin identity matcher accepts relative and absolute entry paths, not 
   ]) {
     assert.equal(looksLikeTapinCmdline(argv), false, argv.join(" "));
   }
+});
+
+test("processStartTime reads a stable fingerprint for this process", () => {
+  const first = processStartTime(process.pid);
+  assert.equal(typeof first, "string");
+  assert.ok(first !== null && first.length > 0);
+  assert.equal(processStartTime(process.pid), first, "the fingerprint must be stable");
+  assert.equal(processStartTime(999999999), null, "a dead pid has no fingerprint");
 });
 
 /** @returns {Promise<string>} */
@@ -93,15 +119,23 @@ async function startUnrelatedProcess(t) {
  * @param {number} pid
  * @param {number} port
  * @param {string} [tokenFile]
+ * @param {string} [pidStart]
  * @returns {Promise<void>}
  */
-async function writeRecord(home, pid, port, tokenFile = path.join(home, "run", "agent.token")) {
+async function writeRecord(
+  home,
+  pid,
+  port,
+  tokenFile = path.join(home, "run", "agent.token"),
+  pidStart,
+) {
   await mkdir(path.join(home, "run"), { recursive: true, mode: 0o700 });
   await writeStackFile(home, {
     pid,
     agentPort: port,
     agentTokenFile: tokenFile,
     startedAt: new Date().toISOString(),
+    ...(pidStart === undefined ? {} : { pidStart }),
   });
 }
 
@@ -170,22 +204,86 @@ test("a real stack record (status shape + tapin process) is still found", async 
   assert.ok(await exists(stackFilePath(home)), "a live record is not deleted");
 });
 
-test("a tapin process with a wrong status shape or a missing token file is stale", async (t) => {
+test("F1: a status probe that times out keeps a live stack's files and reports verified:false", async () => {
+  const home = await tmpHome();
+  await writeRecord(home, process.pid, 9340);
+  await writeFile(path.join(home, "run", "agent.token"), `${TOKEN}\n`, { mode: 0o600 });
+  await writeFile(path.join(home, "run", "pair_link.txt"), "https://example.test/?k=x\n");
+  /** @type {string[]} */
+  const logs = [];
+  const logger = createLogger({ level: "debug", sink: (line) => logs.push(line) });
+
+  // Deterministic timeout: the injected fetch rejects the way AbortSignal.timeout does; no
+  // wall-clock sleep is involved.
+  const record = await readStackFile(home, logger, {
+    isTapinProcess: () => true,
+    fetch: async () => {
+      throw new Error("The operation was aborted due to timeout");
+    },
+  });
+
+  assert.ok(record !== null, "a live identity-verified stack must be returned");
+  assert.equal(record.pid, process.pid);
+  assert.equal(record.verified, false, "the status probe did not verify the gate");
+  assert.equal(
+    await exists(stackFilePath(home)),
+    true,
+    "a probe timeout must never delete the live stack record",
+  );
+  assert.equal(await exists(path.join(home, "run", "agent.token")), true);
+  assert.equal(await exists(path.join(home, "run", "pair_link.txt")), true);
+  assert.ok(
+    logs.some((line) => line.includes("did not answer the status probe")),
+    "the unverified stack is reported on the log sink",
+  );
+  assert.ok(!logs.join("").includes(TOKEN), "the token never reaches the log");
+});
+
+test("F1: a non-200 status answer keeps a live stack's files and reports verified:false", async (t) => {
   const home = await tmpHome();
   const stranger = await startStranger(t);
   await writeRecord(home, process.pid, stranger.port);
   await writeFile(path.join(home, "run", "agent.token"), `${TOKEN}\n`, { mode: 0o600 });
 
-  assert.equal(
-    await readStackFile(home, undefined, {
-      isTapinProcess: () => true,
-      fetch: globalThis.fetch,
-    }),
-    null,
-    "a 200 answer without state/agent fields is not a tapin status",
-  );
-  assert.ok(stranger.requests.length > 0, "the probe was attempted for a tapin-looking pid");
+  const record = await readStackFile(home, undefined, {
+    isTapinProcess: () => true,
+    fetch: async () => new Response("not a tapin status", { status: 500 }),
+  });
+
+  assert.ok(record !== null);
+  assert.equal(record.verified, false);
+  assert.equal(await exists(stackFilePath(home)), true);
+  assert.equal(await exists(path.join(home, "run", "agent.token")), true);
+});
+
+test("F6: a record whose pidStart does not match the live pid is stale, even if argv looks right", async () => {
+  const home = await tmpHome();
+  await writeRecord(home, process.pid, 9340, undefined, "not-this-process-start-time");
+  await writeFile(path.join(home, "run", "agent.token"), `${TOKEN}\n`, { mode: 0o600 });
+
+  const record = await readStackFile(home);
+
+  assert.equal(record, null, "a reused pid with a different start time must be stale");
   assert.equal(await exists(stackFilePath(home)), false);
+  assert.equal(await exists(path.join(home, "run", "agent.token")), false);
+});
+
+test("F6: the identity check receives the recorded pidStart", async () => {
+  const home = await tmpHome();
+  await writeRecord(home, process.pid, 9340, undefined, "start-123");
+  await writeFile(path.join(home, "run", "agent.token"), `${TOKEN}\n`, { mode: 0o600 });
+  /** @type {Array<[number, string | undefined]>} */
+  const calls = [];
+
+  const record = await readStackFile(home, undefined, {
+    isTapinProcess: (pid, pidStart) => {
+      calls.push([pid, pidStart]);
+      return false;
+    },
+  });
+
+  assert.equal(record, null);
+  assert.deepEqual(calls, [[process.pid, "start-123"]]);
 });
 
 test("stale cleanup only removes files inside <home>/run", async (t) => {
@@ -205,13 +303,67 @@ test("stale cleanup only removes files inside <home>/run", async (t) => {
   assert.equal(await exists(path.join(home, "run", "agent.token")), false);
 });
 
-test("a dead pid keeps the old behaviour: no probe, no deletion", async (t) => {
+test("F1: a dead pid is deterministic evidence and removes the run files", async (t) => {
   const home = await tmpHome();
   const stranger = await startStranger(t);
   await writeRecord(home, 999999999, stranger.port);
   await writeFile(path.join(home, "run", "agent.token"), `${TOKEN}\n`, { mode: 0o600 });
+  await writeFile(path.join(home, "run", "pair_link.txt"), "https://example.test/?k=x\n");
+  let stale = false;
 
-  assert.equal(await readStackFile(home), null);
-  assert.deepEqual(stranger.requests, []);
-  assert.equal(await exists(stackFilePath(home)), true, "dead-pid records are left for start");
+  assert.equal(
+    await readStackFile(home, undefined, {
+      onStale: () => {
+        stale = true;
+      },
+    }),
+    null,
+  );
+  assert.deepEqual(stranger.requests, [], "a dead pid is never probed");
+  assert.equal(await exists(stackFilePath(home)), false, "a dead-pid record is removed");
+  assert.equal(await exists(path.join(home, "run", "agent.token")), false);
+  assert.equal(await exists(path.join(home, "run", "pair_link.txt")), false);
+  assert.equal(stale, true, "callers are told that a stale record was removed");
+});
+
+test("isTapinProcess: false positives are rejected and a real supervisor path is accepted", async (t) => {
+  assert.equal(
+    isTapinProcess(process.pid),
+    true,
+    "the in-process harness is tapin by construction",
+  );
+
+  const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", "tapin-todo.md"], {
+    stdio: "ignore",
+  });
+  t.after(() => {
+    try {
+      sleeper.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  });
+  assert.ok(sleeper.pid !== undefined);
+  assert.equal(
+    isTapinProcess(sleeper.pid),
+    false,
+    "an argument named tapin-todo.md is not identity",
+  );
+
+  const helper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", "tapin-helper.py"], {
+    stdio: "ignore",
+  });
+  t.after(() => {
+    try {
+      helper.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  });
+  assert.ok(helper.pid !== undefined);
+  assert.equal(
+    isTapinProcess(helper.pid),
+    false,
+    "an argument named tapin-helper.py is not identity",
+  );
 });

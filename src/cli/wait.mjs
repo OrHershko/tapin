@@ -38,7 +38,12 @@ export async function run(argv, options = {}) {
   }
   const event = flags.event;
   const timeoutSec = flags.timeout ?? DEFAULT_TIMEOUT_SEC;
-  const found = await requireStack(flags, { env, io, logger });
+  const found = await requireStack(flags, {
+    env,
+    io,
+    logger,
+    probeDeps: options.probeDeps,
+  });
   if (!found) return EXIT.NO_STACK;
   const context = contextForHome(found.home, options, logger);
   try {
