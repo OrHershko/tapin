@@ -6,11 +6,11 @@
  * helpers or the credential scope, and return a plain `{status, body}` result.
  *
  * Invariants this module protects:
- * - unknown tokens get the legacy `404 not found` text response; both role comparisons run
+ * - unknown tokens get the documented `404 not found` text response; both role comparisons run
  *   before the answer (no timing oracle in `tokens.mjs`);
  * - the route table is the only source of role/state/method decisions;
  * - every response is `cache-control: no-store`;
- * - request bodies are capped at 20 KB; invalid JSON is `{}` like legacy;
+ * - request bodies are capped at 20 KB; invalid JSON is `{}` (documented wire format);
  * - errors become typed JSON — a stack trace never reaches the wire;
  * - typed text, cookie values, header values and request bodies are never logged.
  */

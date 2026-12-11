@@ -1,11 +1,11 @@
 /**
- * Frame (JPEG screenshot) source with the legacy throttling semantics (PLAN §5.5).
+ * Frame (JPEG screenshot) source with the documented throttling semantics (PLAN §5.5).
  *
  * Purpose: a phone that polls `frame` must not queue unbounded browser work.
  *
  * Invariants this module protects:
  * - at most one screenshot is in flight; concurrent callers share it;
- * - a frame produced less than `reuseMs` ago is served from memory (legacy: 300 ms);
+ * - a frame produced less than `reuseMs` ago is served from memory (300 ms);
  * - all time comes from the injected clock, so tests need no sleeps;
  * - a missing session fails closed with `LockedError` instead of a blank image.
  */

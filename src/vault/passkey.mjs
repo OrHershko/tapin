@@ -16,13 +16,13 @@
  *   open the vault, and the passphrase path never depends on the passkey.
  * - The wrapping key is bound to `prfSalt`, so a rolled-back salt cannot unwrap.
  * - Every failure (wrong PRF, tamper, truncation, bad shape) throws the same AuthError with the
- *   legacy message `passkey: wrong key or corrupt`, so callers cannot distinguish causes.
+ *   documented message `passkey: wrong key or corrupt`, so callers cannot distinguish causes.
  */
 
 import crypto from "node:crypto";
 import { AuthError } from "../errors.mjs";
 
-/** Message for every passkey failure (no oracle, legacy wire-compatible text). */
+/** Message for every passkey failure (no oracle, wire-format text). */
 export const PASSKEY_GENERIC = "passkey: wrong key or corrupt";
 /** On-disk name of the passkey state. */
 export const PASSKEY_FILE = "passkey.enc";
@@ -151,7 +151,7 @@ function validStateShape(parsed) {
  * Validate the on-disk JSON shape; anything unexpected returns null so the caller can fall back
  * to code + passphrase.
  *
- * @param {unknown} s Raw file text (or any value stringified by the legacy code path).
+ * @param {unknown} s Raw file text (or any value stringified by a caller).
  * @returns {PasskeyState | null}
  */
 export function parsePasskeyState(s) {

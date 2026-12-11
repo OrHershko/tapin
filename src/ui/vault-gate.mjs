@@ -37,7 +37,7 @@ import {
 } from "../vault/index.mjs";
 import { errorCode, parseBody, sitesOf } from "./vault-input.mjs";
 
-/** Fixed padding for every local gate answer (legacy behaviour). */
+/** Fixed padding applied to every local gate answer, in milliseconds. */
 export const PAD_MS = 2500;
 
 /** Issuer/account of the otpauth URI shown once at enrollment. */

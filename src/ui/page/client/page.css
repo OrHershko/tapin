@@ -1,5 +1,5 @@
 /* Phone page stylesheet (served as /assets/page.css; CSP style-src 'self').
-   Ported from the legacy in-gate page: dark, flat, one radius, no gradients/glow/logo.
+   Dark, flat, one radius, no gradients/glow/logo.
    Touch targets are >= 44pt, focus is always visible, pressed feedback is CSS-only and
    under 100 ms, and motion is disabled under prefers-reduced-motion. */
 

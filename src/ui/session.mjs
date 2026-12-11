@@ -8,7 +8,7 @@
  * - The value is 24 random bytes (hex), replaced on every pairing; only one session exists at a
  *   time and it dies with the process.
  * - Comparison is constant-time over fixed-length digests, so a wrong cookie never short-circuits
- *   on length (unlike the legacy length-check helper).
+ *   on length (unlike a length-only comparison).
  * - The cookie is `HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=14400`.
  */
 

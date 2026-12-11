@@ -6,7 +6,7 @@
  * security headers via `http-helpers.mjs`.
  *
  * Invariants this module protects (PLAN §4/I1):
- * - Host allow-list first (case-insensitive, port-aware, DNS-rebinding safe), then the legacy
+ * - Host allow-list first (case-insensitive, port-aware, DNS-rebinding safe), then the
  *   `Sec-Fetch-Site` check; neither can be skipped by any route.
  * - Request-targets are origin-form only, at most 2048 chars, with encoded separators and NUL
  *   rejected before routing.

@@ -1,7 +1,7 @@
 /**
  * The unlock flow: decrypt, select, launch, restore, commit (PLAN §4/I5, §5.5 §2.23).
  *
- * Purpose: one place for the delicate sequence the legacy gate performed inline. The gate
+ * Purpose: one place for the delicate unlock sequence. The gate
  * derives the key for `unlock`, or uses the 32-byte forwarded key for `unlock-vaultkey`.
  *
  * Invariants this module protects:

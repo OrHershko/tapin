@@ -3,10 +3,10 @@
  *
  * Purpose: the only write path for vault files. Every write is atomic (temp file + fsync +
  * rename) so an interrupted save never leaves a half-written vault, and the previous file is
- * kept as `<file>.bak` (except where the legacy format deliberately has no backup).
+ * kept as `<file>.bak` (except for the lockout store, whose format deliberately has none).
  *
  * Invariants this module protects (PLAN §4/I5):
- * - Files are created 0600 inside a directory forced to 0700 on POSIX. On win32 the legacy
+ * - Files are created 0600 inside a directory forced to 0700 on POSIX. On win32 the
  *   best-effort `icacls` restriction is kept.
  * - Names are single path components: separators, drive prefixes, "." and ".." are rejected so a
  *   caller-supplied name can never escape the vault directory.
@@ -75,7 +75,7 @@ export function resolveVaultFile(dir, name) {
  *
  * @param {string} file Absolute target path.
  * @param {Buffer} buf Bytes to write.
- * @param {{ keepBackup?: boolean }} [options] `keepBackup:false` matches the legacy lockout write.
+ * @param {{ keepBackup?: boolean }} [options] `keepBackup:false` matches the lockout store's write.
  * @returns {void}
  * @throws {VaultError} For invalid arguments.
  * @throws {NodeJS.ErrnoException} For filesystem failures (target and backup stay consistent).
@@ -145,8 +145,9 @@ function fsyncDirectory(dir) {
 }
 
 /**
- * Legacy name for `writeFileAtomic`, kept so extracted call sites do not need a rename. It takes
- * a full path and trusts it; callers with a caller-supplied name must use `writeVaultFile`.
+ * Compatibility alias for `writeFileAtomic`, kept so existing call sites do not need a rename.
+ * It takes a full path and trusts it; callers with a caller-supplied name must use
+ * `writeVaultFile`.
  *
  * @param {string} file Absolute target path.
  * @param {Buffer} buf Bytes to write.
@@ -183,7 +184,7 @@ export function readVaultFile(dir, name) {
 /**
  * Create the vault directory with owner-only permissions.
  *
- * POSIX: mkdir -p and force mode 0700 (umask cannot widen it after chmod). win32: keep the legacy
+ * POSIX: mkdir -p and force mode 0700 (umask cannot widen it after chmod). win32: keep the
  * best-effort `icacls` restriction to the current user.
  *
  * @param {string} dir
@@ -201,7 +202,7 @@ export function ensureVaultDir(dir) {
 }
 
 /**
- * Legacy Windows ACL behaviour: restrict the directory to the current user, best effort.
+ * Windows ACL behaviour: restrict the directory to the current user, best effort.
  *
  * @param {string} dir
  * @returns {boolean}

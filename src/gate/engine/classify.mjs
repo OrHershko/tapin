@@ -10,7 +10,7 @@
  * - an iframe document is recognized only from real engine signals, never invented;
  * - `main` keeps the selected-sites allowlist, `frame` gets the conservative I4 reading
  *   (https to a public host, not restricted to the selected sites), `resource` keeps the
- *   legacy subresource rules (plain http to public hosts, `data:`/`blob:`);
+ *   subresource rules (plain http to public hosts, `data:`/`blob:`);
  * - the decision functions are pure: no DNS, no browser, no I/O.
  */
 

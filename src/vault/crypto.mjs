@@ -11,7 +11,7 @@
  *
  * Invariants this module protects (PLAN §4/I5):
  * - Key = scrypt(passphrase, salt, N=2^17, r=8, p=1, 32 bytes); the parameters and envelope
- *   layout are frozen so vaults written by the legacy code keep opening.
+ *   layout are frozen so vaults written by earlier tapin versions keep opening.
  * - Every write uses a fresh random IV and the salt it was derived from; a key is never used
  *   with two IVs.
  * - Salt length is fixed at 16 bytes and every decrypt validates the magic, minimum length and
@@ -168,7 +168,7 @@ export function deriveKey(passphrase, salt) {
  * @param {unknown} obj JSON-serializable payload.
  * @param {Buffer} key 32-byte key.
  * @param {Buffer} salt 16-byte salt that produced `key`.
- * @param {string} [siteTag] AAD site tag; "" is the legacy untagged layout.
+ * @param {string} [siteTag] AAD site tag; "" is the untagged format-v1 layout.
  * @returns {Buffer}
  * @throws {VaultError} When inputs are invalid or serialization fails.
  */
