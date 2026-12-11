@@ -23,7 +23,7 @@ import {
   startTestUi,
   tempVaultDir,
 } from "./helpers.mjs";
-import { codeAt, enroll, readProfile, readTotp, waitUntil } from "./vault-helpers.mjs";
+import { codeAt, enroll, readProfile, readTotp } from "./vault-helpers.mjs";
 
 test("enroll: GET exposes a memory-only secret and POST writes both encrypted files", async (t) => {
   const fx = await startTestUi();
@@ -274,33 +274,52 @@ test("lockout: GET /enroll answers 403 while locked out", async (t) => {
 });
 
 test("unlock: gateBusy refuses a concurrent attempt but the first one completes", async (t) => {
-  let blocked = false;
+  let blockPads = false;
   /** @type {Array<() => void>} */
-  const waiters = [];
+  const releasePads = [];
+  /** @type {Array<() => void>} */
+  const padWaiters = [];
   const fx = await startTestUi({
     sleep: async () => {
-      if (blocked) await new Promise((resolve) => waiters.push(() => resolve(undefined)));
+      if (!blockPads) return;
+      await new Promise((resolve) => {
+        releasePads.push(() => resolve(undefined));
+        for (const wake of padWaiters.splice(0)) wake();
+      });
     },
   });
   t.after(() => fx.close());
+  /**
+   * Resolve as soon as `count` padded answers are waiting, with no wall-clock deadline: the
+   * scrypt derivations before the pad are CPU-bound and their duration is not the property under
+   * test. The node:test timeout is the only backstop.
+   *
+   * @param {number} count
+   * @returns {Promise<void>}
+   */
+  async function waitForPads(count) {
+    while (releasePads.length < count) {
+      await new Promise((resolve) => padWaiters.push(() => resolve(undefined)));
+    }
+  }
   const { cookie, secret } = await enroll(fx);
   fx.gate.reset();
   fx.clock.advance(30000);
-  blocked = true;
+  blockPads = true;
   const first = post(fx.port, cookie, "unlock", {
     code: codeAt(fx, secret, 0),
     passphrase: PASSPHRASE,
     sites: ["alpha"],
   });
   // Two scrypt derivations (totp + profile) run before the padded answer, hence the longer wait.
-  await waitUntil(() => waiters.length >= 1, 5000);
+  await waitForPads(1);
   const second = post(fx.port, cookie, "unlock", {
     code: codeAt(fx, secret, 0),
     passphrase: PASSPHRASE,
     sites: ["alpha"],
   });
-  await waitUntil(() => waiters.length >= 2, 5000);
-  for (const release of waiters) release();
+  await waitForPads(2);
+  for (const release of releasePads.splice(0)) release();
   const [firstResult, secondResult] = await Promise.all([first, second]);
   assert.equal(firstResult.status, 200);
   assert.equal(secondResult.status, 403);

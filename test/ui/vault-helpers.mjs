@@ -68,18 +68,3 @@ export function readTotp(dir, passphrase = PASSPHRASE) {
 export function readProfile(dir) {
   return decryptVault(readVaultFile(dir, PROFILE_FILE), PASSPHRASE, PROFILE_SITE_TAG);
 }
-
-/**
- * Wait (real time) until `predicate` is true, for request-scheduling tests only.
- *
- * @param {() => boolean} predicate
- * @param {number} [timeoutMs]
- * @returns {Promise<void>}
- */
-export async function waitUntil(predicate, timeoutMs = 1000) {
-  const started = Date.now();
-  while (!predicate()) {
-    if (Date.now() - started > timeoutMs) throw new Error("waitUntil timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
