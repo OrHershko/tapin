@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { TapinError } from "../../src/errors.mjs";
 import { createLogger } from "../../src/logger.mjs";
+import { assertPrivateMode } from "../helpers/platform.mjs";
 import {
   defaultHome,
   isPidAlive,
@@ -59,9 +60,9 @@ test("writeStackFile + readStackFile round trip with 0600 file in a 0700 run dir
   await writeStackFile(home, record);
   await writeFile(tokenFile, `${"ab".repeat(24)}\n`, { mode: 0o600 });
   const fileStat = await stat(stackFilePath(home));
-  assert.equal(fileStat.mode & 0o777, 0o600);
+  assertPrivateMode(fileStat, 0o600, "stack.json");
   const dirStat = await stat(path.join(home, "run"));
-  assert.equal(dirStat.mode & 0o777, 0o700);
+  assertPrivateMode(dirStat, 0o700, "run dir");
   assert.deepEqual(await readStackFile(home, undefined, LIVE_DEPS), record);
   const raw = await readFile(stackFilePath(home), "utf8");
   assert.equal(raw.includes('"token":'), false, "no token value may be stored");
@@ -138,10 +139,12 @@ test("resolveHome: --home wins, then TAPIN_HOME, then XDG/default; missing confi
     await resolveHome({ env: { TAPIN_HOME: path.join(home, "envhome") }, logger }),
     path.join(home, "envhome"),
   );
-  assert.equal(
-    await resolveHome({ env: { XDG_STATE_HOME: path.join(home, "xdg") }, logger }),
-    path.join(home, "xdg", "tapin"),
-  );
+  // XDG is a POSIX convention; Windows uses %LOCALAPPDATA%/tapin.
+  const stateEnv =
+    process.platform === "win32"
+      ? { LOCALAPPDATA: path.join(home, "xdg") }
+      : { XDG_STATE_HOME: path.join(home, "xdg") };
+  assert.equal(await resolveHome({ env: stateEnv, logger }), path.join(home, "xdg", "tapin"));
   // src/config.mjs does not exist in this worktree: the lazy import must fall back, not throw.
   assert.equal(await resolveHome({ env: {}, logger }), defaultHome({}));
 });

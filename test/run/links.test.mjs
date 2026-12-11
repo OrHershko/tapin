@@ -11,6 +11,7 @@ import {
   removePairLinkFile,
   writePairLinkFile,
 } from "../../src/run/links.mjs";
+import { assertPrivateMode } from "../helpers/platform.mjs";
 
 const KEY = "a".repeat(36);
 
@@ -61,14 +62,14 @@ test("writePairLinkFile: 0600, atomic, replaces a stale file, returns the path",
   const file = await writePairLinkFile(runDir, link);
   assert.equal(file, stale);
   assert.equal(await readFile(file, "utf8"), `${link}\n`);
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assertPrivateMode(await stat(file), 0o600, "pair_link.txt");
   // atomic: no temp file left behind
   assert.deepEqual(await readdir(runDir), ["pair_link.txt"]);
   // replaces stale content again
   const link2 = buildPairLink({ baseUrl: "https://h:8445", pairKey: "b".repeat(36) });
   await writePairLinkFile(runDir, link2);
   assert.equal(await readFile(pairLinkFilePath(runDir), "utf8"), `${link2}\n`);
-  assert.equal((await stat(pairLinkFilePath(runDir))).mode & 0o777, 0o600);
+  assertPrivateMode(await stat(pairLinkFilePath(runDir)), 0o600, "pair_link.txt (rewritten)");
 });
 
 test("writePairLinkFile rejects empty/multi-line links", async () => {

@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
 import { UsageError } from "../../src/errors.mjs";
 import { readStackFile, writeStackFile } from "../../src/run/stack-file.mjs";
+import { defaultExec } from "../../src/run/tailscale.mjs";
+import { assertPrivateMode } from "../helpers/platform.mjs";
 import {
   FAKE_TS as FAKE_TS_PATH,
   SECRETS,
   anyContains,
   dirEmpty,
   makeHarness,
-  modeOf,
 } from "./supervisor-harness.mjs";
 
 /** @param {string} text @returns {string} */
@@ -20,6 +20,29 @@ function lastLine(text) {
   const line = text.trim().split("\n").pop();
   assert.ok(line !== undefined && line !== "");
   return line;
+}
+
+/**
+ * Read a file once it appears (the Windows tailscale fake is an async cmd.exe child).
+ *
+ * @param {string} file
+ * @param {number} [timeoutMs]
+ * @returns {Promise<string>}
+ */
+async function readEventually(file, timeoutMs = 5000) {
+  const { readFile } = await import("node:fs/promises");
+  const deadline = Date.now() + timeoutMs;
+  /** @type {unknown} */
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      return await readFile(file, "utf8");
+    } catch (error) {
+      last = error;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+  throw last;
 }
 
 /** @param {import("./supervisor-harness.mjs").Harness} h @returns {Promise<void>} */
@@ -42,9 +65,9 @@ test("happy path (mode none): READY once, files 0600, SIGTERM cleans everything,
   const link = await readFile(pairLinkFile, "utf8");
   assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/\?k=[0-9a-f]{36}\n$/);
   assert.ok(link.includes(SECRETS.pairKey), "link carries the pair key");
-  assert.equal(await modeOf(pairLinkFile), 0o600);
-  assert.equal(await modeOf(path.join(h.runDir, "agent.token")), 0o600);
-  assert.equal(await modeOf(path.join(h.runDir, "stack.json")), 0o600);
+  assertPrivateMode(await stat(pairLinkFile), 0o600, "pair_link.txt");
+  assertPrivateMode(await stat(path.join(h.runDir, "agent.token")), 0o600, "agent.token");
+  assertPrivateMode(await stat(path.join(h.runDir, "stack.json")), 0o600, "stack.json");
   assert.equal(
     (await readFile(path.join(h.runDir, "agent.token"), "utf8")).trim(),
     SECRETS.agentToken,
@@ -156,7 +179,7 @@ test("happy path tailscale-serve: dns in link + uiHosts, serve on/off recorded, 
             }),
             status: 0,
           }
-        : spawnSync(bin, args, { encoding: "utf8" }), // run the fake script for serve off
+        : defaultExec(bin, args), // run the fake script for serve off (handles .cmd on win32)
     fetch: async () => ({ status: 403 }),
   });
   await waitReady(h);
@@ -165,18 +188,21 @@ test("happy path tailscale-serve: dns in link + uiHosts, serve on/off recorded, 
   const uiBoot = JSON.parse(h.stdinWrites[1]);
   assert.ok(uiBoot.uiHosts.includes("fakehost.tail1234.ts.net:8445"));
   // tailscale status was read through the fake bin, and the serve mapping was spawned
-  assert.ok(h.execCalls.some((c) => c.args[0] === "status" && c.bin.endsWith("tailscale-fake")));
+  assert.ok(
+    h.execCalls.some((c) => c.args[0] === "status" && /tailscale-fake(\.cmd)?$/.test(c.bin)),
+  );
   const serveSpawn = h.spawnCalls.find((c) => String(c.args[0]) === "serve");
   assert.ok(serveSpawn, "tailscale serve child must be spawned");
   assert.equal(serveSpawn.cmd, FAKE_TS_PATH);
   assert.match(String(serveSpawn.args[2]), /^http:\/\/127\.0\.0\.1:\d+$/);
+  // The Windows batch fixture starts cmd.exe asynchronously, so wait for it to record the
+  // mapping before stopping the stack (a stop kills the foreground serve child).
+  const serveLog = await readEventually(path.join(tsState, "serve.log"));
   h.sup.signal("SIGTERM");
   const res = await h.result;
   assert.equal(res.code, 0);
   assert.ok(await dirEmpty(h.runDir));
-  // serve mapping was created and removed again (serve off ran at shutdown)
   const fs = await import("node:fs/promises");
-  const serveLog = await fs.readFile(path.join(tsState, "serve.log"), "utf8");
   const offLog = await fs.readFile(path.join(tsState, "off.log"), "utf8");
   assert.match(serveLog, /serve --https=8445 http:\/\/127\.0\.0\.1:\d+/);
   assert.match(offLog, /off --https=8445/);
