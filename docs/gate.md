@@ -44,6 +44,7 @@ saves the vault, zeroes the key material, closes the browser and exits with code
 | `state.mjs`             | phase, selection, counters and key handles                              |
 | `routes.mjs`            | the single route table, derived sets and the gate decision              |
 | `server.mjs`            | route handlers on top of the engine `Session`                           |
+| `connection-limits.mjs` | socket/header/request timeouts, keep-alive and max connections          |
 | `http.mjs`              | body/response plumbing and the request pipeline                         |
 | `unlock.mjs`            | decrypt, select, launch, restore, commit                                |
 | `lifecycle.mjs`         | merge-save and idempotent shutdown                                      |
@@ -74,10 +75,14 @@ stateDiagram-v2
 - `unlocking` is internal only: the wire state stays `locked`, concurrent unlocks are
   refused with `403 {"error":"no"}`, and a pairing during launch aborts the unlock.
 - `unlocked` keeps the derived key and the full decrypted profile for merge-on-save. The
-  agent is `open` only when `agentGate` is true (cookies restored at unlock, or Done).
+  agent is `open` only after Done. A restored session sets `loggedIn` for the phone, but it
+  never opens an agent route on its own.
 - `done` saves the vault (merge), counts the press and opens the agent routes.
 - `login` closes the agent routes again (manual credential typing) without touching the
   unlock window.
+- Shutdown bounds the vault save and the browser close to 8 seconds each (tests inject a
+  smaller `shutdownTimeoutMs`). A hung engine logs a warning naming the step; the keys are
+  still zeroed, the other step is still attempted and `stopped` is still emitted.
 
 ## Route table
 
@@ -135,12 +140,23 @@ node scripts/gen-route-table.mjs
 - The route table is the only source of role/method/state decisions. The phone set, the
   locked-OK set and the pre-unlock set are derived from it.
 - `status` and `close` are the only agent routes that work in every state. All other agent
-  routes answer `403 {"error":"locked"}` until Done or a restored session.
+  routes answer `403 {"error":"locked"}` until Done. A restored session alone is not enough;
+  the owner must always press Done.
+- `status` masks `host` and `title` as empty strings for the agent until Done, so an agent
+  cannot observe the page the owner is typing credentials into. The phone role keeps the
+  full status; the JSON shape is unchanged for both roles.
 - `click`/`insert` exist only when `agent.input` is on; `cookies`/`storage`/`reqlog`/
   `fetch` exist only when `agent.unsafeCredentialAccess` is on. A disabled route answers
   exactly like an unknown route (`404 {"error":"route"}`).
 - Legacy method handling is preserved: POST on a GET-only route is `404 route`; any other
   wrong method is `405 method`.
+
+## Server hardening
+
+`src/gate/server.mjs` applies one set of connection limits: a 10 s socket/headers timeout
+(so a stalled partial request line is reaped), a 20 s request timeout, a 5 s keep-alive and
+at most 64 concurrent connections. Tests inject a smaller `connectionTimeoutMs` through
+`startGate` deps.
 
 ## Removed legacy routes (PLAN §5.5 ruling)
 
@@ -169,9 +185,8 @@ When enabled, the scope is ONE site: `startSite` if selected, else the first sel
   belongs to that site.
 - `reqlog` is an in-memory ring of at most 300 request-metadata entries (URL without query,
   query-parameter NAMES, header NAMES, body KEYS). It is never written to disk, never
-  contains header or body values, records nothing until the agent is open (Done or a
-  restored session, matching legacy `loggedIn`), and is cleared at shutdown. This
-  deliberately drops the legacy `dev_log.jsonl`.
+  contains header or body values, records nothing until the owner pressed Done, and is
+  cleared at shutdown. This deliberately drops the legacy `dev_log.jsonl`.
 - `fetch` replays a request from inside the page with `credentials: "include"`, allowlisted
   hosts only, and caps the response body at 20 KB.
 - Startup logs the `securityWarnings` banner when the flag is on.

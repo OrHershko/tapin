@@ -20,13 +20,14 @@ import http from "node:http";
 
 import { LockedError, serializeError } from "../errors.mjs";
 import { fpHash } from "../vault/profile.mjs";
+import { applyConnectionLimits } from "./connection-limits.mjs";
 import { credentialHandlers } from "./credential-access.mjs";
 import { queryless } from "./engine/types.mjs";
 import { evaluateNavigation } from "./guard.mjs";
 import { handleRequest } from "./http.mjs";
 import { pageTitle, probeInPage, tapAt } from "./page.mjs";
 import { createRouteTable } from "./routes.mjs";
-import { markDone, markLogin, markPair, statusPayload } from "./state.mjs";
+import { agentOpen, markDone, markLogin, markPair, statusPayload } from "./state.mjs";
 
 /**
  * @typedef {import("./state.mjs").GateState} GateState
@@ -70,7 +71,7 @@ import { markDone, markLogin, markPair, statusPayload } from "./state.mjs";
  * @property {(() => Promise<void>)} [after] Runs after the response is flushed.
  */
 
-/** @typedef {(runtime: GateRuntime, body: Record<string, unknown>, query: URLSearchParams) => Promise<HandlerResult>} RouteHandler */
+/** @typedef {(runtime: GateRuntime, body: Record<string, unknown>, query: URLSearchParams, role?: "phone" | "agent") => Promise<HandlerResult>} RouteHandler */
 
 /** @param {number} status @param {string} error @returns {HandlerResult} */
 function failure(status, error) {
@@ -131,12 +132,23 @@ async function handleFrame(runtime) {
   };
 }
 
-/** @param {GateRuntime} runtime @returns {Promise<HandlerResult>} */
-async function handleStatus(runtime) {
+/**
+ * Both roles may call `status` in every state, but the agent must not learn which page the
+ * owner is on before Done: it could otherwise watch the owner type a password or 2FA code.
+ * The phone role keeps the full status; the JSON shape is unchanged for the agent.
+ *
+ * @param {GateRuntime} runtime
+ * @param {Record<string, unknown>} _body
+ * @param {URLSearchParams} _query
+ * @param {"phone" | "agent"} [role]
+ * @returns {Promise<HandlerResult>}
+ */
+async function handleStatus(runtime, _body, _query, role = "phone") {
+  const hidden = role === "agent" && !agentOpen(runtime.state);
   const session = runtime.state.session;
-  const title = session ? await pageTitle(session) : "";
+  const title = hidden || !session ? "" : await pageTitle(session);
   const payload = statusPayload(runtime.state, {
-    host: currentHost(runtime),
+    host: hidden ? "" : currentHost(runtime),
     title,
     fp: fpHash(runtime.state.fingerprint),
     vault: fs.existsSync(runtime.vaultFile),
@@ -349,13 +361,15 @@ const coreHandlers = {
  * Build the HTTP server and its runtime route table.
  *
  * @param {GateRuntime} runtime
+ * @param {number} [connectionTimeoutMs] Injected connection timeout (tests only).
  * @returns {{ server: import("node:http").Server, table: readonly import("./routes.mjs").GateRoute[] }}
  */
-export function createGateServer(runtime) {
+export function createGateServer(runtime, connectionTimeoutMs) {
   const handlers = { ...coreHandlers, ...credentialHandlers };
   const table = createRouteTable(handlers, runtime.config.agent);
   const server = http.createServer((request, response) => {
     void handleRequest(runtime, table, request, response);
   });
+  applyConnectionLimits(server, connectionTimeoutMs);
   return { server, table };
 }

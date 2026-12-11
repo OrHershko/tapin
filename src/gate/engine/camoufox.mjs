@@ -108,6 +108,11 @@ async function buildLaunchOptions(options, guard, fingerprint, camoufox) {
       "network.proxy.autoconfig_url": pacDataUrl(buildPac(guard)),
       "network.proxy.allow_hijacking_localhost": true,
       "network.proxy.no_proxies_on": "",
+      // Firefox marks a failing proxy as down and, with the default failover_direct=true,
+      // sends later requests DIRECT -- bypassing the PAC and reaching blocked targets. The
+      // dead proxy must stay fatal for the life of this profile, so disable that fallback.
+      "network.proxy.failover_direct": false,
+      "network.proxy.failover_timeout": 0,
     },
   });
 }

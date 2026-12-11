@@ -10,6 +10,7 @@
  * - while an unlock is in flight the phase stays `locked` and `unlocking` is true, so no
  *   route can observe a half-open window;
  * - `done` only changes agent visibility, never the unlock window;
+ * - a restored session sets `loggedIn` for the phone but never opens the agent routes;
  * - `pair` re-locks the agent routes but never invent a browser;
  * - key material is only ever zeroed here, and only once.
  */
@@ -73,7 +74,7 @@ export function createGateState() {
 
 /**
  * @param {GateState} state
- * @returns {boolean} True only after unlock with a restored session or a Done press.
+ * @returns {boolean} True only after the owner pressed Done.
  */
 export function agentOpen(state) {
   return state.phase === "unlocked" && state.agentGate;
@@ -107,7 +108,7 @@ export function setSelection(state, sites) {
  * @param {ProfileBase} input.baseState
  * @param {import("./engine/types.mjs").Fingerprint | null} input.fingerprint
  * @param {readonly string[]} input.selected
- * @param {number} input.restored Number of cookies actually restored
+ * @param {number} input.restored Number of cookies actually restored (status only)
  * @param {number} input.expiresAt Epoch ms of the unlock-window hard stop
  * @returns {void}
  */
@@ -120,7 +121,9 @@ export function markUnlocked(state, input) {
   state.baseState = input.baseState;
   state.fingerprint = input.fingerprint;
   state.selected = [...input.selected];
-  state.agentGate = input.restored > 0;
+  // I2: Done is always required. Restored cookies only describe the session in `status`;
+  // they must never open an agent route before the owner has pressed Done.
+  state.agentGate = false;
   state.loggedIn = input.restored > 0;
   state.doneOnce = true;
   state.expiresAt = input.expiresAt;

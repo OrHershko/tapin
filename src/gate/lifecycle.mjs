@@ -11,6 +11,8 @@
  * - concurrent saves share one in-flight promise; concurrent shutdowns share one promise;
  * - shutdown stops timers, waits for save, zeroes keys, clears the reqlog, closes the
  *   browser and the HTTP server, then reports once;
+ * - save and browser close are bounded by a timeout: a hung engine can neither block the
+ *   process forever nor stop the key zeroing and the `stopped` event;
  * - save failures are logged without any state detail and do not block shutdown.
  */
 
@@ -76,6 +78,9 @@ export function createVaultSaver(options) {
   };
 }
 
+/** Default bound for one shutdown step (save, browser close). */
+export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 8000;
+
 /**
  * Mutable handles shutdown needs; the gate fills them during startup and unlock.
  *
@@ -87,7 +92,36 @@ export function createVaultSaver(options) {
  * @property {() => Promise<boolean>} saveVault
  * @property {((reason: string) => void) | undefined} [onStopped]
  * @property {Promise<void> | null} [promise]
+ * @property {number} [shutdownTimeoutMs] Per-step bound; tests inject a small value.
  */
+
+/**
+ * Run one shutdown step, logging and moving on when it rejects or exceeds the timeout.
+ *
+ * @param {string} step
+ * @param {number} timeoutMs
+ * @param {Logger} logger
+ * @param {() => Promise<unknown>} action
+ * @returns {Promise<void>}
+ */
+async function boundedStep(step, timeoutMs, logger, action) {
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      logger.warn("shutdown step timed out", { step, timeoutMs });
+      resolve(undefined);
+    }, timeoutMs);
+    timer.unref();
+  });
+  try {
+    await Promise.race([action(), timeout]);
+  } catch (error) {
+    logger.debug("shutdown step failed", { step, error: serializeError(error) });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /**
  * @param {GateState} state
@@ -101,10 +135,11 @@ export function createShutdown(state, logger, context) {
   return function shutdown(reason = "requested") {
     if (promise) return promise;
     state.closing = true;
+    const timeoutMs = context.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
     promise = (async () => {
       logger.info("closing", { reason });
       if (context.timers) context.timers.stop();
-      await context.saveVault();
+      await boundedStep("vault save", timeoutMs, logger, () => context.saveVault());
       zeroKeys(state);
       if (context.credentials) context.credentials.clear();
       context.credentials = null;
@@ -112,11 +147,7 @@ export function createShutdown(state, logger, context) {
       const session = state.session;
       state.session = null;
       if (session) {
-        try {
-          await session.close();
-        } catch (error) {
-          logger.debug("browser close failed", { error: serializeError(error) });
-        }
+        await boundedStep("browser close", timeoutMs, logger, () => session.close());
       }
       if (context.server) {
         const server = context.server;

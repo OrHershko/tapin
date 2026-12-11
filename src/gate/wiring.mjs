@@ -53,6 +53,7 @@ export function createWiring(options) {
     server: null,
     saveVault: async () => false,
     onStopped: deps.onStopped,
+    shutdownTimeoutMs: deps.shutdownTimeoutMs,
   };
   const saveVault = createVaultSaver({ state, registry, vaultFile, logger });
   context.saveVault = saveVault;

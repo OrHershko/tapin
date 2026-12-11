@@ -222,11 +222,13 @@ export function withPage(engine, page) {
  * @param {boolean} [options.copyVault]
  * @param {FakeScheduler} [options.scheduler]
  * @param {Record<string, unknown>} [options.page]
- * @param {Record<string, { title?: string, text?: string }>} [options.pages] Fake engine pages.
+ * @param {Record<string, { title?: string, text?: string, requests?: Array<Partial<import("../../src/gate/engine/types.mjs").RequestInfo> & { url: string }> }>} [options.pages] Fake engine pages.
  * @param {boolean} [options.unsafe] Enable unsafeCredentialAccess.
  * @param {boolean} [options.input] Enable agent.input.
  * @param {(line: string) => void} [options.onLog]
  * @param {(reason: string) => void} [options.onStopped]
+ * @param {number} [options.shutdownTimeoutMs]
+ * @param {number} [options.connectionTimeoutMs]
  * @returns {Promise<{ gate: import("../../src/gate/index.mjs").GateHandle, fixture: GateFixture, engine: import("../../src/gate/engine/fake.mjs").FakeEngine, scheduler: FakeScheduler, logs: string[] }>}
  */
 export async function startTestGate(t, options = {}) {
@@ -259,6 +261,8 @@ export async function startTestGate(t, options = {}) {
     scheduler,
     now: () => scheduler.now(),
     onStopped: options.onStopped,
+    shutdownTimeoutMs: options.shutdownTimeoutMs,
+    connectionTimeoutMs: options.connectionTimeoutMs,
   });
   t.after(async () => {
     await gate.close("test cleanup").catch(() => {});

@@ -60,11 +60,30 @@ const EXPECT = {
   lock: { phone: ["200", "200", "200"], agent: null },
 };
 
+/**
+ * Explicit matrix states. The third entry is the I2 regression case: the vault is
+ * unlocked (and may have restored cookies) but the owner has not pressed Done yet.
+ */
 const CASES = [
-  { state: /** @type {const} */ ("locked"), agentOpen: false },
-  { state: /** @type {const} */ ("locked"), agentOpen: true },
-  { state: /** @type {const} */ ("unlocked"), agentOpen: false },
-  { state: /** @type {const} */ ("unlocked"), agentOpen: true },
+  { label: "locked", index: 0, state: /** @type {const} */ ("locked"), agentOpen: false },
+  {
+    label: "locked, agentOpen flag set",
+    index: 0,
+    state: /** @type {const} */ ("locked"),
+    agentOpen: true,
+  },
+  {
+    label: "unlocked, not done",
+    index: 1,
+    state: /** @type {const} */ ("unlocked"),
+    agentOpen: false,
+  },
+  {
+    label: "unlocked, done",
+    index: 2,
+    state: /** @type {const} */ ("unlocked"),
+    agentOpen: true,
+  },
 ];
 
 /** @param {Outcome} outcome */
@@ -111,7 +130,7 @@ test("EVERY route x state x role has the exact documented gate outcome", () => {
     for (const role of /** @type {const} */ (["phone", "agent"])) {
       const outcomes = row[role];
       for (const scenario of CASES) {
-        const index = scenario.state === "locked" ? 0 : scenario.agentOpen ? 2 : 1;
+        const index = scenario.index;
         const decision = decideGate(table, {
           name: entry.name,
           method: entry.method,
@@ -123,15 +142,15 @@ test("EVERY route x state x role has the exact documented gate outcome", () => {
           assert.deepEqual(
             decision,
             { ok: false, status: 404, body: { error: "route" } },
-            `${entry.name} ${role}`,
+            `${entry.name} ${role} ${scenario.label}`,
           );
           continue;
         }
         const want = expected(outcomes[index]);
-        assert.equal(decision.ok, want.status === 200, `${entry.name} ${role} ${index}`);
+        assert.equal(decision.ok, want.status === 200, `${entry.name} ${role} ${scenario.label}`);
         if (decision.ok) continue;
-        assert.equal(decision.status, want.status, `${entry.name} ${role} ${index}`);
-        assert.deepEqual(decision.body, want.body, `${entry.name} ${role} ${index}`);
+        assert.equal(decision.status, want.status, `${entry.name} ${role} ${scenario.label}`);
+        assert.deepEqual(decision.body, want.body, `${entry.name} ${role} ${scenario.label}`);
       }
     }
   }

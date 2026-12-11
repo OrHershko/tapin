@@ -62,7 +62,7 @@ test("a fresh state is locked with no selection, key or browser", () => {
   assert.equal(agentOpen(gate), false);
 });
 
-test("setSelection copies the array; markUnlocked commits every field and opens on restore", () => {
+test("setSelection copies the array; markUnlocked commits fields but never opens on restore", () => {
   const gate = state();
   const sites = ["alpha"];
   setSelection(gate, sites);
@@ -89,13 +89,13 @@ test("setSelection copies the array; markUnlocked commits every field and opens 
   assert.equal(gate.vaultSalt, salt);
   const fingerprint = /** @type {{ navigator: { userAgent: string } }} */ (gate.fingerprint);
   assert.equal(fingerprint.navigator.userAgent, "Firefox/1");
-  assert.equal(gate.agentGate, true);
-  assert.equal(gate.loggedIn, true);
+  assert.equal(gate.agentGate, false, "restored cookies do not open agent routes");
+  assert.equal(gate.loggedIn, true, "loggedIn still reports the restored session");
   assert.equal(gate.doneOnce, true);
   assert.equal(gate.expiresAt, 12345);
   assert.deepEqual(gate.selected, ["alpha"]);
   assert.equal(wireState(gate), "unlocked");
-  assert.equal(agentOpen(gate), true);
+  assert.equal(agentOpen(gate), false);
 });
 
 test("no restored cookies means unlocked but agent routes stay shut until Done", () => {

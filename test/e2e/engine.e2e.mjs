@@ -7,9 +7,10 @@
  *   TAPIN_E2E=1 node test/e2e/engine.e2e.mjs chromium
  *
  * This script never downloads browsers. It starts a loopback HTTP server and checks
- * that the engine guard refuses loopback, a real redirect hop to a private IP, popups
- * and a service-worker registration. It is deliberately outside the `*.test.mjs` glob
- * so `npm test` stays browser-free.
+ * that the engine guard refuses loopback, a real redirect hop to a private IP, repeated
+ * requests to a hostname that resolves to loopback (Firefox proxy failover), popups and a
+ * service-worker registration. It is deliberately outside the `*.test.mjs` glob so
+ * `npm test` stays browser-free.
  */
 
 import assert from "node:assert/strict";
@@ -44,7 +45,7 @@ function makeEngine(name) {
   );
 }
 
-/** @returns {Promise<{ server: import("node:http").Server, hits: string[], base: string }>} */
+/** @returns {Promise<{ server: import("node:http").Server, hits: string[], base: string, port: number }>} */
 async function startServer() {
   /** @type {string[]} */
   const hits = [];
@@ -67,7 +68,12 @@ async function startServer() {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("no loopback port");
-  return { server, hits, base: `http://127.0.0.1:${address.port}` };
+  return {
+    server,
+    hits,
+    base: `http://127.0.0.1:${address.port}`,
+    port: address.port,
+  };
 }
 
 /**
@@ -83,6 +89,28 @@ async function checkLoopback(session, hits, base) {
   assert.notEqual(result, "loaded", "session.goto must refuse loopback");
   assert.equal(hits.length, 0, "loopback must be blocked before the server is hit");
   console.log("PASS loopback navigation blocked before the network");
+}
+
+/**
+ * A public hostname whose DNS answer is loopback must stay blocked on the second request
+ * too. Firefox marks a failing proxy as down; with `network.proxy.failover_direct` left at
+ * its default (true) a later request goes DIRECT and reaches the local server. The iframe
+ * request is a subresource, so the PAC (not the main-frame allowlist) is the layer under
+ * test.
+ *
+ * @param {import("playwright-core").Page} page
+ * @param {string[]} hits
+ * @param {number} port
+ */
+async function checkRepeatedLoopback(page, hits, port) {
+  const target = `http://foo.traefik.me:${port}/repeat`;
+  const before = hits.length;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.setContent(`<!doctype html><iframe src="${target}"></iframe>`);
+    await wait(500);
+  }
+  assert.equal(hits.length, before, "both requests must be blocked before the server is hit");
+  console.log("PASS repeated DNS-to-loopback requests blocked (server saw zero)");
 }
 
 /**
@@ -150,12 +178,13 @@ async function run(name) {
   if (name !== "camoufox" && name !== "chromium") {
     throw new TypeError(`engine must be camoufox or chromium, got ${name}`);
   }
-  const { server, hits, base } = await startServer();
+  const { server, hits, base, port } = await startServer();
   const policy = createGuardPolicy({ hostRegexes: [/^example\.com$/] });
   const session = await makeEngine(name).launch({ guard: policy, headless: true });
   const page = /** @type {import("playwright-core").Page} */ (session.page);
   try {
     await checkLoopback(session, hits, base);
+    await checkRepeatedLoopback(page, hits, port);
     await checkRedirect(page, hits, base);
     await checkPopup(page, hits, base);
     await checkServiceWorker(page);

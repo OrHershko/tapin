@@ -71,7 +71,8 @@ iframe navigation:
   `*.trycloudflare.com`, single-label names or known rebinding helpers;
 - every resolved address must be public: RFC1918, loopback, link-local (including the
   metadata address), CGNAT, ULA, link-local IPv6, `::1`, multicast, documentation
-  ranges and IPv4-mapped private addresses are refused;
+  ranges, Teredo (`2001::/32`) and IPv4-mapped/NAT64/6to4 forms with a private embedded
+  address are refused;
 - the main frame may only visit the selected sites' hosts plus their SSO hosts;
   iframes only have to pass the private-host rule.
 
@@ -92,15 +93,19 @@ Engine-specific enforcement:
 
 - **Camoufox** gets the PAC through `network.proxy.autoconfig_url`. Firefox evaluates it
   for every request including each redirect hop; private or unresolvable targets go to
-  the dead proxy `127.0.0.1:9`. IPv6 answers are classified by hand because `isInNet`
-  is IPv4-only. A Playwright route additionally enforces the main-frame allowlist.
+  the dead proxy `127.0.0.1:9`. `network.proxy.failover_direct` is set to `false` (and
+  `network.proxy.failover_timeout` to `0`) so Firefox cannot mark that dead proxy down and
+  send later requests DIRECT around the PAC. IPv6 answers are classified by hand because
+  `isInNet` is IPv4-only. A Playwright route additionally enforces the main-frame allowlist.
 - **Chromium** gets a context route for the first request of every frame and all
   subresources, plus a CDP `Fetch` handler for redirect hops. The main frame id is read
   once at startup; the paused-request handler never awaits another CDP round-trip
   before continuing or failing the request. Names are resolved before a request is
   allowed, and an unresolvable name fails closed.
 - **FakeEngine** calls `evaluateNavigation` in `goto`, so gate tests cannot exercise a
-  fake that is more permissive than the real guard.
+  fake that is more permissive than the real guard. Scripted requests are passed through
+  the real `toRequestInfo` helper, so tests also see the same query stripping and
+  names-only request metadata as the browsers.
 
 ## Adding an engine
 

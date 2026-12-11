@@ -155,7 +155,7 @@ export async function handleRequest(runtime, table, request, response) {
       }
       body = parsed;
     }
-    const result = await decision.route.handler(runtime, body, target.url.searchParams);
+    const result = await decision.route.handler(runtime, body, target.url.searchParams, role);
     await sendResult(response, result);
     if (result.after) await result.after();
   } catch (error) {

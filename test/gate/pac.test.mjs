@@ -3,7 +3,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { buildPac, pacDataUrl } from "../../src/gate/pac.mjs";
-import { createGuardPolicy } from "../../src/gate/guard.mjs";
+import { createGuardPolicy, isPublicAddress } from "../../src/gate/guard.mjs";
 import { BLOCKED_NAMES, IP_LITERAL_URLS, PRIVATE_IPV4, PRIVATE_IPV6 } from "./url-table.mjs";
 
 const policy = createGuardPolicy({ hostRegexes: [/^(?:[a-z0-9-]+\.)*example\.com$/] });
@@ -106,7 +106,13 @@ test("IPv4 private ranges are dead via isInNet", () => {
 
 test("IPv6 answers are classified by hand and never passed to isInNet", () => {
   const track = /** @type {{ inNetCalls: string[] }} */ ({ inNetCalls: [] });
-  for (const address of [...PRIVATE_IPV6, "64:ff9b::10.0.0.1", "2002:0a00:0001::1"]) {
+  for (const address of [
+    ...PRIVATE_IPV6,
+    "64:ff9b::10.0.0.1",
+    "2002:0a00:0001::1",
+    "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+    "2001::",
+  ]) {
     assert.equal(
       proxyFor("https://example.com/", { "example.com": address }, track),
       DEAD,
@@ -119,6 +125,26 @@ test("IPv6 answers are classified by hand and never passed to isInNet", () => {
 test("public IPv6 answers are DIRECT", () => {
   for (const address of ["2606:4700:4700::1111", "2001:4860:4860::8888"]) {
     assert.equal(proxyFor("https://example.com/", { "example.com": address }), DIRECT, address);
+  }
+});
+
+test("the PAC and the JavaScript guard agree on a mixed address table", () => {
+  /** Ten answers: loopback, LAN, mapped, NAT64, 6to4, Teredo, public v4 and public v6. */
+  const addresses = [
+    "127.0.0.1",
+    "10.1.2.3",
+    "192.168.1.1",
+    "::ffff:10.0.0.1",
+    "64:ff9b::10.0.0.1",
+    "2002:0a00:0001::1",
+    "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+    "93.184.216.34",
+    "8.8.8.8",
+    "2606:4700:4700::1111",
+  ];
+  for (const address of addresses) {
+    const pacAllows = proxyFor("https://example.com/", { "example.com": address }) === DIRECT;
+    assert.equal(pacAllows, isPublicAddress(address), address);
   }
 });
 

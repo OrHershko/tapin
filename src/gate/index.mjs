@@ -39,6 +39,8 @@ import { createWiring } from "./wiring.mjs";
  * @property {() => Uint8Array} [rng] Accepted for the PLAN §5.7 dependency seam.
  * @property {(input: string, init?: unknown) => Promise<unknown>} [fetch] Accepted for the seam.
  * @property {(reason: string) => void} [onStopped]
+ * @property {number} [shutdownTimeoutMs] Per-step shutdown bound (tests inject a small value).
+ * @property {number} [connectionTimeoutMs] Incomplete-request reap timeout (tests inject a small value).
  */
 
 /**
@@ -71,7 +73,7 @@ export async function startGate(bootInput, deps) {
   const vaultFile = resolveVaultFile(boot.vaultDir, PROFILE_FILE);
   for (const warning of securityWarnings(boot.config)) logger.warn(warning);
   const parts = createWiring({ boot, deps, logger, now, scheduler, registry, vaultFile });
-  const built = createGateServer(parts.runtime);
+  const built = createGateServer(parts.runtime, deps.connectionTimeoutMs);
   parts.context.server = built.server;
   await listen(built.server, boot.config.gate.port);
   built.server.on("error", (/** @type {Error} */ error) => {

@@ -11,8 +11,8 @@
  *   all answer the same `404 {"error":"route"}`;
  * - method handling matches the legacy server: POST on a GET-only route is 404 `route`,
  *   any other wrong method is 405 `method`;
- * - agent routes marked `agentOpen` are 403 `locked` until the owner pressed Done or the
- *   unlock restored a saved session;
+ * - agent routes marked `agentOpen` are 403 `locked` until the owner pressed Done; a
+ *   restored session makes `status.loggedIn` true but never opens them;
  * - `status` and `close` are the only agent routes that work in every state, as I2 requires;
  * - the legacy routes removed by the §5.5 ruling (`apiget`, `auth`, `headers`, `reqkeys`,
  *   `captures`) and the in-gate phone page are intentionally absent.
@@ -33,7 +33,7 @@
  * @property {RouteRole} role
  * @property {readonly RouteState[]} states
  * @property {readonly RouteState[]} allowedStates Alias of `states`, matching the PLAN table wording.
- * @property {boolean} agentOpen Requires an open agent (done or restored session)
+ * @property {boolean} agentOpen Requires an open agent (Done pressed)
  * @property {RouteRequirement} requires Capability flag needed for the route to exist
  * @property {boolean} activity Counts as a real action for the idle timer
  * @property {string} note Human-readable behaviour shown in the generated docs table
@@ -41,7 +41,7 @@
 
 /**
  * @typedef {RouteInfo & { handler: string }} RouteSpec
- * @typedef {(ctx: import("./server.mjs").GateRuntime, body: Record<string, unknown>, query: URLSearchParams) => Promise<import("./server.mjs").HandlerResult>} RouteHandler
+ * @typedef {(ctx: import("./server.mjs").GateRuntime, body: Record<string, unknown>, query: URLSearchParams, role?: "phone" | "agent") => Promise<import("./server.mjs").HandlerResult>} RouteHandler
  * @typedef {RouteInfo & { handler: RouteHandler }} GateRoute
  */
 

@@ -1,15 +1,13 @@
 /**
  * Engine-independent navigation guard.
  *
- * Invariants this module protects (PLAN §4/I4): navigations are HTTPS only; no
- * userinfo; no IP literal in any spelling; no loopback/LAN/link-local/CGNAT/ULA/
- * tunnel host; resolved answers must be public; the main frame is limited to the
- * selected sites and their SSO hosts, iframes only to the private-host rule.
- *
- * Everything here is pure: no DNS, no browser, no I/O. Callers may pass the addresses
- * they resolved themselves through `resolvedAddresses`.
+ * Invariants this module protects (PLAN §4/I4): navigations are HTTPS only; no userinfo;
+ * no IP literal in any spelling; no loopback/LAN/link-local/CGNAT/ULA/tunnel host;
+ * resolved answers must be public; the main frame is limited to the selected sites and
+ * their SSO hosts, iframes only to the private-host rule. Everything here is pure: no DNS,
+ * no browser, no I/O. Callers may pass the addresses they resolved themselves through
+ * `resolvedAddresses`.
  */
-
 import { isIP } from "node:net";
 
 /**
@@ -200,16 +198,24 @@ const PRIVATE_IPV4 = Object.freeze(
   ].map(parseIpv4Cidr),
 );
 
-/** IPv6 ranges that are never public: unspecified, loopback, ULA, link/site-local, multicast, docs. */
+/** IPv6 ranges that are never public: unspecified, loopback, ULA, link/site-local, Teredo
+ * (2001::/32, also blocked by the PAC), multicast and docs. */
 const PRIVATE_IPV6 = Object.freeze(
-  ["::/128", "::1/128", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8", "2001:db8::/32"].map(
-    (cidr) => {
-      const [address, bits] = cidr.split("/");
-      const bytes = parseIpv6(address);
-      if (!bytes) throw new TypeError(`bad IPv6 CIDR: ${cidr}`);
-      return { bytes, bits: Number(bits) };
-    },
-  ),
+  [
+    "::/128",
+    "::1/128",
+    "fc00::/7",
+    "fe80::/10",
+    "fec0::/10",
+    "ff00::/8",
+    "2001::/32",
+    "2001:db8::/32",
+  ].map((cidr) => {
+    const [address, bits] = cidr.split("/");
+    const bytes = parseIpv6(address);
+    if (!bytes) throw new TypeError(`bad IPv6 CIDR: ${cidr}`);
+    return { bytes, bits: Number(bits) };
+  }),
 );
 
 /** IPv6 forms that embed an IPv4 address: compatible/mapped, NAT64 and 6to4. */

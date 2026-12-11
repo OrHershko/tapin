@@ -19,7 +19,7 @@ function scriptedPage(url, text = "hello") {
       text,
       requests: [
         {
-          url,
+          url: `${url}?q=secret`,
           queryKeys: ["q"],
           method: "GET",
           resourceType: "document",
