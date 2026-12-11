@@ -118,7 +118,8 @@ test("every flag in the table sets its documented key through loadConfig", () =>
 
 test("the minimal tapin.config.json example in the doc loads through loadConfig", () => {
   const dir = tempDir();
-  const markdown = fs.readFileSync(DOC, "utf8");
+  // A CRLF checkout (git autocrlf) must parse exactly like the LF one.
+  const markdown = fs.readFileSync(DOC, "utf8").replaceAll("\r\n", "\n");
   const begin = markdown.indexOf(EXAMPLE_BEGIN);
   const end = markdown.indexOf(EXAMPLE_END);
   assert.notEqual(begin, -1, "example BEGIN marker present");

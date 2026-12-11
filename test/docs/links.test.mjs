@@ -57,7 +57,8 @@ export function slugify(heading) {
  * @returns {string[]} the anchor slugs of all headings in the file
  */
 function anchorsOf(file) {
-  const text = fs.readFileSync(file, "utf8");
+  // A CRLF checkout (git autocrlf) must parse exactly like the LF one: `.` does not match \r.
+  const text = fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   /** @type {Map<string, number>} */
   const seen = new Map();
   /** @type {string[]} */
@@ -79,7 +80,7 @@ function anchorsOf(file) {
  * @returns {string[]}
  */
 function linkTargetsOf(file) {
-  const text = stripCode(fs.readFileSync(file, "utf8"));
+  const text = stripCode(fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n"));
   /** @type {string[]} */
   const out = [];
   for (const m of text.matchAll(/\]\(([^)\s]+)/g)) out.push(m[1]);

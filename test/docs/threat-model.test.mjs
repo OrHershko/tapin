@@ -128,7 +128,8 @@ test("the document has no retired-source references or line-number citations", (
 });
 
 test("the trust-boundary diagram is a structurally valid flowchart", () => {
-  assertMermaidFlowchart(fs.readFileSync(DOC, "utf8"));
+  // A CRLF checkout (git autocrlf) must parse exactly like the LF one.
+  assertMermaidFlowchart(fs.readFileSync(DOC, "utf8").replaceAll("\r\n", "\n"));
 });
 
 test("the required sections and the I1-I10 verdict table are present", () => {
