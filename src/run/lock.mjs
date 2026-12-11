@@ -98,7 +98,7 @@ function publishLock(file) {
 }
 
 /**
- * Read the lock record; accepts the pre-F6 one-line pid format too.
+ * Read the lock record; also accepts a bare one-line pid (no start time).
  *
  * @param {string} runDir
  * @returns {LockRecord | null}
@@ -107,7 +107,7 @@ function readLockRecord(runDir) {
   try {
     const raw = readFileSync(stackLockPath(runDir), "utf8").trim();
     if (raw === "") return null;
-    return raw.startsWith("{") ? parseJsonLock(raw) : parseLegacyLock(raw);
+    return raw.startsWith("{") ? parseJsonLock(raw) : parsePlainPidLock(raw);
   } catch {
     return null;
   }
@@ -133,8 +133,8 @@ function parseJsonLock(raw) {
   return pidStart === undefined ? { pid } : { pid, pidStart };
 }
 
-/** @param {string} raw @returns {LockRecord | null} The pre-F6 one-line pid format. */
-function parseLegacyLock(raw) {
+/** @param {string} raw @returns {LockRecord | null} A bare one-line pid (no start time recorded). */
+function parsePlainPidLock(raw) {
   const pid = Number(raw);
   return Number.isInteger(pid) && pid > 0 ? { pid } : null;
 }
