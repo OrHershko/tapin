@@ -154,6 +154,25 @@ test("server-supplied values are HTML-escaped (XSS payloads in labels, nonce, do
   assert.ok(d && String(d[1]).includes("&quot;"), "doneRedirect escaped");
 });
 
+test("doneRedirect is validated at render time; unsafe values are omitted entirely", () => {
+  for (const bad of [
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "file:///etc/passwd",
+    "//evil.example/done",
+    "https://user:pass@evil.example/",
+  ]) {
+    const html = page({ doneRedirect: bad });
+    assert.equal(html.includes("data-done-redirect"), false, bad);
+    assert.equal(html.toLowerCase().includes("javascript:"), false, bad);
+    assert.equal(html.includes("user:pass"), false, bad);
+  }
+  const ok = page({ doneRedirect: "https://example.com/done" });
+  assert.ok(ok.includes('data-done-redirect="https://example.com/done"'));
+  const app = page({ doneRedirect: "myapp://done" });
+  assert.ok(app.includes('data-done-redirect="myapp://done"'));
+});
+
 test("esc() escapes all five dangerous characters", () => {
   assert.equal(esc(`<a href="x">&'`), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
 });

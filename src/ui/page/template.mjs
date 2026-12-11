@@ -10,12 +10,16 @@
  * - Every server-supplied value (site ids, site labels, nonce, doneRedirect, locale
  *   strings) passes through `esc()`; the client renders all dynamic text with
  *   `textContent` only, so a malicious label can never become markup.
+ * - `doneRedirect` is re-validated at render time with the same `safeRedirect` the `/finish`
+ *   route uses; an unsafe value is omitted from the document entirely (defence in depth).
  * - Every user-visible string comes from the locale dictionary: static elements carry
  *   `data-i18n` keys with the localized text already rendered (works without JS), the
  *   client re-applies the same dictionary embedded in `<div id="l">` and uses `t(key)`
  *   for dynamic messages.
  * - Output is deterministic for fixed inputs (no timestamps, no randomness).
  */
+
+import { safeRedirect } from "../redirect.mjs";
 
 /**
  * Input of {@link renderTemplate}.
@@ -174,10 +178,11 @@ function finSection(in_) {
  */
 export function renderTemplate(in_) {
   const dir = in_.localeId === "he" ? "rtl" : "ltr";
+  const doneRedirect = safeRedirect(in_.doneRedirect);
   const attrs =
     `lang="${in_.localeId}" dir="${dir}"` +
     (in_.nonce ? ` data-nonce="${esc(in_.nonce)}"` : "") +
-    (in_.doneRedirect ? ` data-done-redirect="${esc(in_.doneRedirect)}"` : "");
+    (doneRedirect ? ` data-done-redirect="${esc(doneRedirect)}"` : "");
   return `<!doctype html>
 <html ${attrs}>
 <head>
