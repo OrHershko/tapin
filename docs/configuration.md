@@ -65,6 +65,10 @@ Notes on the columns:
   `agent.unsafeCredentialAccess` → `TAPIN_AGENT_UNSAFE_CREDENTIAL_ACCESS`. Any other `TAPIN_*`
   variable is an error. `TAPIN_HOME` and `TAPIN_CONFIG` select the home and config file
   themselves. `TAPIN_SITES_DIR` overrides the sites directory.
+- `TAPIN_LOG_LEVEL` is the CLI's own verbosity switch (`debug`, `info`, `warn`, `error`;
+  default `warn`). It is accepted by the config loader (like `TAPIN_CONFIG`) but is not a
+  config-file key and has no flag; it only affects the logger that `src/cli/common.mjs` builds
+  for the command, on stderr.
 - CLI flags beyond the table: `--config <file>` (config file path) and `--site <id>[,<id>]`
   (site selection for `tapin start`) are command-level and set no config key.
 - Relative `home`/`sitesDir` from a config file resolve against the config file's directory,
