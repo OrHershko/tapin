@@ -88,6 +88,27 @@ function cimCommand(pid) {
 }
 
 /**
+ * Store a lookup result, evicting at most one foreign entry. This process's own record is
+ * never evicted: releaseStackLock relies on a stable own start time at shutdown and must not
+ * re-probe (and possibly fail) then.
+ *
+ * @param {number} pid
+ * @param {WindowsProcessInfo} info
+ * @returns {WindowsProcessInfo}
+ */
+function remember(pid, info) {
+  if (cache.size >= INFO_CACHE_MAX) {
+    for (const key of cache.keys()) {
+      if (key === process.pid) continue;
+      cache.delete(key);
+      break;
+    }
+  }
+  cache.set(pid, info);
+  return info;
+}
+
+/**
  * @param {number} pid
  * @returns {WindowsProcessInfo}
  */
@@ -117,7 +138,5 @@ export function windowsProcessInfo(pid) {
       info.start = parsed.start;
     }
   }
-  if (cache.size >= INFO_CACHE_MAX) cache.clear();
-  cache.set(pid, info);
-  return info;
+  return remember(pid, info);
 }
