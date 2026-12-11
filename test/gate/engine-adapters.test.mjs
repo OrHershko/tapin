@@ -243,7 +243,11 @@ test("chromium launches sandboxed over a pipe with service workers blocked", asy
   assert.equal(launched.chromiumSandbox, true);
   const args = /** @type {string[]} */ (launched.args);
   assert.equal(args.includes("--no-sandbox"), false);
-  assert.equal(args.includes("--remote-debugging-pipe"), true);
+  assert.equal(
+    args.some((arg) => arg.startsWith("--remote-debugging")),
+    false,
+    "no debugging port/pipe flag may be passed: Playwright owns the pipe transport",
+  );
   const context = /** @type {import("./fake-playwright.mjs").FakeContext} */ (
     fake.lastBrowser?.contexts[0]
   );

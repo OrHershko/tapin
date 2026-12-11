@@ -258,8 +258,10 @@ async function openBrowser(playwright, options, logger) {
   const launchOptions = {
     headless: options.headless ?? false,
     chromiumSandbox: true,
-    // Playwright already uses pipe transport; keep it explicit and never open a debug port.
-    args: ["--window-size=470,980", "--window-position=0,0", "--remote-debugging-pipe"],
+    // Playwright drives Chromium over its own pipe transport by default and rejects an
+    // explicit --remote-debugging-pipe arg, so no debugging flag is passed at all: no debug
+    // port is ever opened.
+    args: ["--window-size=470,980", "--window-position=0,0"],
   };
   const contextOptions = {
     viewport: { width: 430, height: 860 },
