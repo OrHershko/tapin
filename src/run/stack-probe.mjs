@@ -48,7 +48,7 @@ const STATUS_AGENTS = new Set(["open", "locked"]);
  * @property {typeof fetch} [fetch] Injectable fetch.
  * @property {() => number} [now] Injectable clock (reported elapsed time only).
  * @property {number} [timeoutMs] Status-probe timeout (default 2000).
- * @property {(pid: number, pidStart?: string) => boolean} [isTapinProcess] Legacy boolean
+ * @property {(pid: number, pidStart?: string) => boolean} [isTapinProcess] Boolean
  *   identity override (tests). False is a definitive mismatch.
  * @property {(pid: number, pidStart?: string) => IdentityResult} [identityState] Tri-state
  *   identity override (tests); takes precedence over `isTapinProcess`.
