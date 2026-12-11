@@ -50,23 +50,54 @@ function errText(err) {
  * @returns {boolean} True for the known tapin entry points / binaries, absolute or relative.
  */
 export function looksLikeTapinCmdline(argv) {
-  return argv.some((arg) => {
+  // macOS `ps` and Windows CIM return ONE string with the arguments appended; check both the
+  // whole string and its whitespace-delimited words (a path may itself contain spaces).
+  const candidates = argv.flatMap((arg) => {
     const normal = String(arg).replaceAll("\\", "/").toLowerCase();
-    if (normal === "" || normal.includes("\0")) return false;
-    const base = normal.slice(normal.lastIndexOf("/") + 1);
+    if (normal === "" || normal.includes("\0")) return [];
+    return [normal, ...normal.split(/\s+/)];
+  });
+  return candidates.some((normal) => {
+    const base = normal.slice(normal.lastIndexOf("/") + 1).replace(/^["']+|["']+$/g, "");
     return (
       base === "tapin" ||
+      base === "tapin.exe" ||
+      base === "tapin.cmd" ||
+      base === "tapin.bat" ||
       base.startsWith("tapin-") ||
-      normal.endsWith("src/cli/index.mjs") ||
-      normal.endsWith("src/run/supervisor.mjs")
+      /(?:^|\/)src\/(?:cli\/index|run\/supervisor)\.mjs(?:$|[\s"'])/.test(normal)
     );
   });
 }
 
 /**
+ * Windows has no portable `/proc`: ask CIM for the command line. `wmic` is removed from
+ * current Windows, PowerShell 5.1 is always present. A failed lookup returns null and the
+ * caller fails closed (a dead or unverifiable pid is never trusted).
+ *
+ * @param {number} pid
+ * @returns {string | null}
+ */
+function windowsCmdline(pid) {
+  const result = spawnSync(
+    "powershell.exe",
+    [
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+    ],
+    { encoding: "utf8", timeout: 5000, windowsHide: true },
+  );
+  if (result.status !== 0 || typeof result.stdout !== "string") return null;
+  return result.stdout.trim() || null;
+}
+
+/**
  * Linux: read `/proc/<pid>/cmdline` (the supervisor runs as `node <pkg>/src/cli/index.mjs`).
- * macOS/BSD: ask `ps` for the command line. Other platforms cannot be checked portably; the
- * authenticated status probe below still applies (documented residual risk in the report).
+ * macOS/BSD: ask `ps` for the command line. Windows: CIM through PowerShell. An unknown
+ * platform or an unreadable command line fails closed.
  *
  * @param {number} pid
  * @returns {boolean}
@@ -90,7 +121,11 @@ export function isTapinProcess(pid) {
     });
     return result.status === 0 && looksLikeTapinCmdline([result.stdout]);
   }
-  return true;
+  if (process.platform === "win32") {
+    const cmdline = windowsCmdline(pid);
+    return cmdline !== null && looksLikeTapinCmdline([cmdline]);
+  }
+  return false;
 }
 
 /**

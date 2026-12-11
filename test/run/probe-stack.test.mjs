@@ -26,12 +26,17 @@ test("the tapin identity matcher accepts relative and absolute entry paths, not 
     ["node", "C:\\tapin\\src\\cli\\index.mjs", "start"],
     ["/usr/local/bin/tapin", "start"],
     ["node", "test/fixtures/tapin-supervisor-stub.mjs"],
+    // macOS `ps` / Windows CIM return the whole command line as one string.
+    ["node.exe  C:\\tapin\\src\\cli\\index.mjs start"],
+    ["node.exe C:\\Program Files\\tapin\\src\\cli\\index.mjs start"],
+    ['"C:\\tools\\tapin.cmd" start'],
   ]) {
     assert.equal(looksLikeTapinCmdline(argv), true, argv.join(" "));
   }
   for (const argv of [
     ["sleep", "60"],
     ["node", "-e", "setTimeout(() => {}, 60000)"],
+    ["node.exe -e setTimeout(() => {}, 60000)"],
     ["node", "/home/x/other.mjs"],
   ]) {
     assert.equal(looksLikeTapinCmdline(argv), false, argv.join(" "));
