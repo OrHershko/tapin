@@ -10,6 +10,13 @@
 import vm from "node:vm";
 
 const PROBE_TIMEOUT_MS = 50;
+/**
+ * Second-chance budget. The base budget is tight on purpose (it catches exponential patterns
+ * quickly), but `node:vm`'s timeout measures wall time, so a loaded machine can make a linear
+ * pattern exceed it. A catastrophic pattern needs many seconds even on an idle machine, so a
+ * retry at this budget cannot rescue one.
+ */
+const PROBE_RETRY_TIMEOUT_MS = 2000;
 const PROBE_LENGTH = 253;
 
 /** @typedef {object} Quant @property {number} min @property {number | null} max (null = unbounded) */
@@ -339,17 +346,36 @@ export function isRedosProne(source) {
  * Run the pattern over every probe input inside one `node:vm` context. A timeout means the
  * pattern backtracked catastrophically; other sandbox errors are programming errors and are
  * rethrown.
+ *
+ * The budget is retried: a loaded machine can make a safe pattern exceed the base budget (the vm
+ * timeout counts wall time; under heavy load `^(?:[a-z0-9-]+\.)*example\.com$`, which is linear,
+ * was observed timing out). One retry at a larger budget keeps the check meaningful — a
+ * catastrophic pattern needs far more than that even on an idle machine — without turning
+ * machine load into a rejection. Both attempts are bounded, so an exponential pattern cannot
+ * hang the process.
  * @param {RegExp} re compiled pattern
  * @param {string} source anchored regex source
  * @returns {boolean} true when the whole corpus finishes inside the time budget
  */
 export function survivesRedosProbe(re, source) {
   const inputs = probeInputs(source);
+  return (
+    probeWithin(re, inputs, PROBE_TIMEOUT_MS) || probeWithin(re, inputs, PROBE_RETRY_TIMEOUT_MS)
+  );
+}
+
+/**
+ * @param {RegExp} re
+ * @param {string[]} inputs
+ * @param {number} timeoutMs
+ * @returns {boolean} true when the corpus finished inside `timeoutMs`
+ */
+function probeWithin(re, inputs, timeoutMs) {
   try {
     vm.runInNewContext(
       "for (const input of inputs) re.test(input)",
       { re, inputs },
-      { timeout: PROBE_TIMEOUT_MS },
+      { timeout: timeoutMs },
     );
   } catch (e) {
     // Errors thrown by a different vm realm are not instances of this realm's Error.
