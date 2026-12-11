@@ -55,7 +55,7 @@ const COOKIE = /** @type {import("../../src/gate/engine/types.mjs").Cookie} */ (
 );
 const PAGE_REQUEST = /** @type {import("../../src/gate/engine/types.mjs").RequestInfo} */ (
   JSON.parse(
-    '{"url":"https://alpha.example.com/api/session","queryKeys":["next"],"method":"GET","resourceType":"xhr","headerNames":["accept","cookie"],"bodyKeys":null}',
+    '{"url":"https://alpha.example.com/api/session?next=%2Fhome","queryKeys":["next"],"method":"GET","resourceType":"xhr","headerNames":["accept","cookie"],"bodyKeys":null}',
   )
 );
 
