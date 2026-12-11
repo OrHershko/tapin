@@ -1,8 +1,9 @@
 /**
  * Browser engine and session types (PLAN §5.3).
  *
- * This module has no runtime behaviour: it owns the JSDoc shapes shared by the real
- * adapters (`camoufox`, `chromium`), the test-only `fake` engine, and the gate. Keeping
+ * This module owns the JSDoc shapes shared by the real
+ * adapters (`camoufox`, `chromium`), the test-only `fake` engine, and the gate, plus the
+ * small request-classification helpers the adapters share. Keeping
  * them here prevents gate logic from depending on a concrete browser.
  */
 

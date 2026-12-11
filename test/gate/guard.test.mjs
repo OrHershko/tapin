@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   createGuardPolicy,
+  evaluateFrameDocument,
   evaluateNavigation,
   evaluateRequest,
   isPublicAddress,
@@ -209,6 +210,115 @@ test("isPublicAddress classifies the boundary cases", () => {
   ]) {
     assert.equal(isPublicAddress(address), false, address);
   }
+});
+
+test("iframe documents: https to any public host is allowed, http is denied (I4 gap fix)", () => {
+  // The threat-model gap was that iframe documents went through evaluateRequest, which
+  // allowed http:/data:/blob:. An iframe DOCUMENT now gets the conservative I4 reading:
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "https://public.example.org/" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "https://cdn.other.test/widget" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "http://example.com/" }), {
+    allow: false,
+    reason: "protocol",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "http://public.example.org/" }), {
+    allow: false,
+    reason: "protocol",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "file:///etc/passwd" }), {
+    allow: false,
+    reason: "protocol",
+  });
+  // iframes are NOT restricted to the selected sites, but private hosts still fail:
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "https://127.0.0.1/" }), {
+    allow: false,
+    reason: "host-ip-literal",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "https://foo.internal/" }), {
+    allow: false,
+    reason: "host-blocked-suffix",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "https://user@public.example.org/" }), {
+    allow: false,
+    reason: "userinfo",
+  });
+  assert.deepEqual(
+    evaluateFrameDocument(policy, {
+      url: "https://public.example.org/",
+      resolvedAddresses: ["10.0.0.1"],
+    }),
+    { allow: false, reason: "address-private" },
+  );
+});
+
+test("iframe documents: data:, blob: and about:blank keep the local-document rules", () => {
+  // data: carries no network destination and stays allowed, exactly as the subresource rule
+  // already distinguished it:
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "data:text/html,<p>x</p>" }), {
+    allow: true,
+    reason: "ok",
+  });
+  // about:blank is the same-origin blank document; other about: URLs stay denied:
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "about:blank" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "about:srcdoc" }), {
+    allow: false,
+    reason: "protocol",
+  });
+  // a blob: URL is same-origin with its creator by construction and embeds that origin in
+  // the URL itself: it must be an https public host (checked here, no new engine signal):
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "blob:https://public.example.org/id" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "blob:http://example.com/id" }), {
+    allow: false,
+    reason: "protocol",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "blob:file:///id" }), {
+    allow: false,
+    reason: "protocol",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "blob:not-a-url" }), {
+    allow: false,
+    reason: "invalid-url",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "blob:https://127.0.0.1/id" }), {
+    allow: false,
+    reason: "host-ip-literal",
+  });
+  assert.deepEqual(evaluateFrameDocument(policy, { url: "not a url" }), {
+    allow: false,
+    reason: "invalid-url",
+  });
+});
+
+test("subresources keep their current rules: plain http to public hosts, data:/blob:", () => {
+  // pinned unchanged: only iframe DOCUMENTS got stricter, subresources did not
+  assert.deepEqual(evaluateRequest(policy, { url: "http://public.example.org/app.js" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateRequest(policy, { url: "http://example.com/app.js" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateRequest(policy, { url: "data:image/png;base64,AA==" }), {
+    allow: true,
+    reason: "ok",
+  });
+  assert.deepEqual(evaluateRequest(policy, { url: "blob:https://example.com/id" }), {
+    allow: true,
+    reason: "ok",
+  });
 });
 
 test("evaluateRequest keeps the private-host rule without the main-frame allowlist", () => {

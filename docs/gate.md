@@ -174,6 +174,13 @@ attack surface.
   It is rebuilt for every unlock and starts empty while locked.
 - The engine installs the real guard (PAC for Camoufox, route + CDP for Chromium) from the
   same policy at launch, before the restored session is used.
+- Requests are classified in three kinds: main-frame navigation (`evaluateNavigation`),
+  iframe document (`evaluateFrameDocument`) and subresource (`evaluateRequest`). An iframe
+  document must be `https:` to a public host (`http:` documents are denied); it is not
+  restricted to the selected sites, because SSO widgets legitimately live on other public
+  hosts. Local documents keep the existing rules: `about:blank`, `data:`, and `blob:` with
+  an https public origin embedded in the URL. Subresources keep the legacy rule: plain
+  `http:` to public hosts plus `data:`/`blob:`. See `docs/engines.md` for the full table.
 
 ## Credential scope (unsafeCredentialAccess)
 

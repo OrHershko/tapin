@@ -62,19 +62,32 @@ code rotates fingerprints, solves challenges, or patches browser behaviour.
 ## Navigation guard
 
 `createGuardPolicy` compiles the selected sites' host regexes, their SSO hosts and the
-site-family patterns once. `evaluateNavigation` is pure and decides every top-level or
-iframe navigation:
+site-family patterns once. The guard is pure and decides in three kinds:
 
-- HTTPS only; no userinfo; no IP literal in any spelling (dotted, decimal, hexadecimal,
-  octal, shortened, bracketed IPv6);
-- no `localhost`, `*.localhost`, `*.local`, `*.internal`, `*.ts.net`,
-  `*.trycloudflare.com`, single-label names or known rebinding helpers;
-- every resolved address must be public: RFC1918, loopback, link-local (including the
-  metadata address), CGNAT, ULA, link-local IPv6, `::1`, multicast, documentation
-  ranges, Teredo (`2001::/32`) and IPv4-mapped/NAT64/6to4 forms with a private embedded
-  address are refused;
-- the main frame may only visit the selected sites' hosts plus their SSO hosts;
-  iframes only have to pass the private-host rule.
+- `evaluateNavigation` — main-frame document navigations:
+  - HTTPS only; no userinfo; no IP literal in any spelling (dotted, decimal, hexadecimal,
+    octal, shortened, bracketed IPv6);
+  - no `localhost`, `*.localhost`, `*.local`, `*.internal`, `*.ts.net`,
+    `*.trycloudflare.com`, single-label names or known rebinding helpers;
+  - every resolved address must be public: RFC1918, loopback, link-local (including the
+    metadata address), CGNAT, ULA, link-local IPv6, `::1`, multicast, documentation
+    ranges, Teredo (`2001::/32`) and IPv4-mapped/NAT64/6to4 forms with a private embedded
+    address are refused;
+  - the main frame may only visit the selected sites' hosts plus their SSO hosts.
+- `evaluateFrameDocument` — IFRAME documents (the engine reports the request as a document
+  navigation in a non-main frame). Conservative reading of PLAN I4: an iframe document must
+  be `https:` to a public host — plain `http:` is denied even to public hosts. The iframe
+  host is deliberately NOT restricted to the selected sites (SSO widgets legitimately
+  live on other public hosts); the public-host rule above is what I4 promises for iframes.
+  Local, non-network documents keep exactly the distinction the subresource rule already
+  made: `about:blank` (the same-origin blank document; other `about:` URLs are denied),
+  `data:` (no network destination), and `blob:` only when the https origin embedded in the
+  blob URL itself is a public host — a blob URL is same-origin with its creator by
+  construction, so the embedded origin is checked rather than inventing a new engine signal.
+- `evaluateRequest` — subresources, unchanged from the legacy guard: the same host rules,
+  plain HTTP allowed to public hosts, plus `data:`/`blob:` URLs. The main-frame allowlist is
+  not applied to subresources, because sites legitimately load assets from third-party
+  public hosts.
 
 Site-file patterns (`hosts`, `family`, `ssoHosts`) are compiled once by
 `src/sites/schema.mjs`. They must be anchored (`^`/`$`), at most 200 characters, and may
@@ -87,7 +100,9 @@ pattern that does not finish is rejected as catastrophic-backtracking-prone.
 `evaluateRequest` applies the same host rules to subresources, but permits plain HTTP
 subresources (public hosts only) and `data:`/`blob:` URLs, matching the legacy guard.
 The main-frame allowlist is not applied to subresources, because sites legitimately
-load assets and captcha frames from third-party public hosts.
+load assets and captcha frames from third-party public hosts. Plain-HTTP **iframe
+documents** are NOT allowed any more: only subresources keep the http rule
+(`evaluateFrameDocument` denies `http:` documents).
 
 Engine-specific enforcement:
 
@@ -96,9 +111,13 @@ Engine-specific enforcement:
   the dead proxy `127.0.0.1:9`. `network.proxy.failover_direct` is set to `false` (and
   `network.proxy.failover_timeout` to `0`) so Firefox cannot mark that dead proxy down and
   send later requests DIRECT around the PAC. IPv6 answers are classified by hand because
-  `isInNet` is IPv4-only. A Playwright route additionally enforces the main-frame allowlist.
+  `isInNet` is IPv4-only. A Playwright route additionally decides what the PAC cannot see
+  (it has no frame context): the main-frame allowlist, the iframe-document rule and the
+  subresource rules.
 - **Chromium** gets a context route for the first request of every frame and all
-  subresources, plus a CDP `Fetch` handler for redirect hops. The main frame id is read
+  subresources, plus a CDP `Fetch` handler for redirect hops. The route and the paused-request
+  handler classify each request as main-frame / iframe document / subresource (`Document`
+  with a non-main `frameId` is an iframe document). The main frame id is read
   once at startup; the paused-request handler never awaits another CDP round-trip
   before continuing or failing the request. Names are resolved before a request is
   allowed, and an unresolvable name fails closed.
@@ -139,7 +158,8 @@ sandbox or the guard.
   to the main page; a redirect that happens entirely inside an out-of-process iframe
   may not be visible to it.
 - **Plain HTTP subresources.** They are allowed to public hosts by design; mixed-content
-  blocking is the browser's job, not the guard's.
+  blocking is the browser's job, not the guard's. Plain-HTTP iframe _documents_ are denied
+  by `evaluateFrameDocument`; this carve-out applies to subresources only.
 - **Same-origin page JavaScript.** Once a selected site is loaded, its own JavaScript
   can do what that origin is allowed to do. The guard limits destinations, not the
   behaviour of an allowed page.
