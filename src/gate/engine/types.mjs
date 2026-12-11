@@ -176,6 +176,8 @@
  * @typedef {object} RawFrame
  * @property {() => RawFrame | null} parentFrame
  * @property {() => string} [name]
+ * @property {() => string} url Final URL of the frame's current document.
+ * @property {(url: string, options?: Record<string, unknown>) => Promise<unknown>} [goto] Navigate this frame.
  */
 
 /**
@@ -198,6 +200,7 @@
 /**
  * @typedef {object} RawPage
  * @property {() => string} url
+ * @property {() => RawFrame} mainFrame The page's main frame (identity is stable).
  * @property {(url: string, options: Record<string, unknown>) => Promise<unknown>} goto
  * @property {(options: Record<string, unknown>) => Promise<unknown>} goBack
  * @property {(options: Record<string, unknown>) => Promise<Uint8Array>} screenshot

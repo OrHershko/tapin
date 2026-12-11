@@ -6,6 +6,42 @@
  * @typedef {(value: unknown) => void} Handler
  */
 
+export class FakeFrame {
+  /**
+   * @param {FakePage} page
+   * @param {FakeFrame | null} parent
+   * @param {string} [url]
+   */
+  constructor(page, parent, url = "about:blank") {
+    this.page = page;
+    this.parent = parent;
+    this.currentUrl = url;
+    /** @type {unknown[]} */
+    this.gotos = [];
+  }
+
+  /** @returns {FakeFrame | null} */
+  parentFrame() {
+    return this.parent;
+  }
+
+  /** @returns {string} */
+  url() {
+    return this.currentUrl;
+  }
+
+  /**
+   * @param {string} url
+   * @param {Record<string, unknown>} [_options]
+   * @returns {Promise<unknown>}
+   */
+  async goto(url, _options) {
+    this.gotos.push(url);
+    this.currentUrl = url;
+    return null;
+  }
+}
+
 export class FakePage {
   constructor() {
     /** @type {Record<string, Handler[]>} */
@@ -14,6 +50,7 @@ export class FakePage {
     this.closed = false;
     /** @type {unknown[]} */
     this.gotos = [];
+    this.main = new FakeFrame(this, null, "about:blank");
     this.keyboard = {
       /** @param {string} _text @param {Record<string, unknown>} _options @returns {Promise<void>} */
       type: async (_text, _options) => {},
@@ -34,6 +71,23 @@ export class FakePage {
   /** @param {string} event @param {unknown} value @returns {void} */
   emit(event, value) {
     for (const handler of this.handlers[event] ?? []) handler(value);
+  }
+
+  /** @returns {FakeFrame} */
+  mainFrame() {
+    return this.main;
+  }
+
+  /**
+   * Attach a child frame (test helper): fires `frameattached` with the new frame.
+   *
+   * @param {string} [url]
+   * @returns {FakeFrame}
+   */
+  attachFrame(url = "about:blank") {
+    const frame = new FakeFrame(this, this.main, url);
+    this.emit("frameattached", frame);
+    return frame;
   }
 
   /** @returns {string} */
@@ -298,7 +352,7 @@ export function fakeRoute(url, isMainFrame, outcome = {}) {
     request: () => ({
       url: () => url,
       isNavigationRequest: () => navigation,
-      frame: () => ({ parentFrame: () => (isMainFrame ? null : {}) }),
+      frame: () => ({ parentFrame: () => (isMainFrame ? null : {}), url: () => url }),
       method: () => "GET",
       resourceType: () => resourceType,
       headers: () => ({ accept: "*/*", ":authority": "ignored" }),

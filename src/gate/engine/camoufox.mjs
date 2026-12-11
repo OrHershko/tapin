@@ -10,6 +10,9 @@
  * - a Playwright route additionally decides what the PAC cannot see (it has no frame context):
  *   the main-frame allowlist, iframe documents (https to a public host only) and the
  *   subresource rules;
+ * - because Playwright calls a route handler only for the FIRST url of a redirect chain,
+ *   a `framenavigated` outcome guard re-evaluates the FINAL url of every frame and navigates
+ *   a violating frame back to a safe document (redirect-hop destinations included);
  * - popups are closed and service workers blocked;
  * - the fingerprint passed in is the fingerprint actually used (cloned, never mutated),
  *   so the caller can persist it for session continuity. This is stable device identity
@@ -20,7 +23,7 @@
  */
 
 import { GuardError } from "../../errors.mjs";
-import { evaluateNavigation } from "../guard.mjs";
+import { evaluateFrameDocument, evaluateNavigation } from "../guard.mjs";
 import { buildPac, pacDataUrl } from "../pac.mjs";
 import { decideByKind, requestKind } from "./classify.mjs";
 import {
@@ -39,8 +42,10 @@ import {
 /** @typedef {import("./types.mjs").Fingerprint} Fingerprint */
 /** @typedef {import("./types.mjs").LaunchOptions} LaunchOptions */
 /** @typedef {import("./types.mjs").RawContext} RawContext */
+/** @typedef {import("./types.mjs").RawFrame} RawFrame */
 /** @typedef {import("./types.mjs").RawPage} RawPage */
 /** @typedef {import("./types.mjs").Session} Session */
+/** @typedef {import("../guard.mjs").GuardDecision} GuardDecision */
 /** @typedef {import("../guard.mjs").GuardPolicy} GuardPolicy */
 /** @typedef {import("../../logger.mjs").Logger} Logger */
 
@@ -188,6 +193,76 @@ async function guardedGoto(page, policy, url) {
 }
 
 /**
+ * Decide the FINAL url of a committed frame navigation. `about:blank` carries no network
+ * destination and stays allowed (it is the initial document); every other main-frame url
+ * goes through `evaluateNavigation`, every child-frame url through `evaluateFrameDocument`.
+ *
+ * @param {GuardPolicy} policy
+ * @param {string} url
+ * @param {boolean} isMain
+ * @returns {GuardDecision}
+ */
+function decideOutcome(policy, url, isMain) {
+  if (url === "about:blank") return { allow: true, reason: "ok" };
+  return isMain
+    ? evaluateNavigation(policy, { url, isMainFrame: true })
+    : evaluateFrameDocument(policy, { url });
+}
+
+/**
+ * Outcome guard for redirect chains (F2). Playwright calls a route handler only for the
+ * FIRST url of a redirect chain (the routing NOTE in playwright-core's Page typings) and the
+ * PAC diverts only private targets, so a 302 from an allowed page can commit a destination
+ * the request-time guard never checked. `framenavigated` reports the FINAL url of every
+ * frame, so the destination is re-evaluated there; on a violation the frame is navigated
+ * back to a safe document: the last allowed main-frame url for the main frame, `about:blank`
+ * for a child frame. The handler itself never awaits a Playwright command — the recovery
+ * runs detached, like the CDP paused-request handler must (awaiting inside a paused
+ * handler deadlocks the first load). A repeated violation of the same url recovers to
+ * `about:blank`, so a site that keeps redirecting to the blocked target cannot loop the
+ * recovery.
+ *
+ * @param {RawPage} page
+ * @param {GuardPolicy} policy
+ * @param {Logger | undefined} logger
+ * @returns {void}
+ */
+function installOutcomeGuard(page, policy, logger) {
+  let lastAllowedMain = "about:blank";
+  /** @type {Set<string>} Final urls already recovered from; a repeat goes to about:blank. */
+  const blocked = new Set();
+  let recovering = false;
+  page.on("framenavigated", (value) => {
+    const frame = /** @type {RawFrame} */ (value);
+    const url = frame.url();
+    const isMain = frame === page.mainFrame();
+    const decision = decideOutcome(policy, url, isMain);
+    if (decision.allow) {
+      if (isMain) lastAllowedMain = url;
+      return;
+    }
+    logBlocked(logger, decision.reason, url);
+    if (recovering) return;
+    recovering = true;
+    // A url the guard already recovered from goes straight to about:blank, so a site that
+    // keeps redirecting to a blocked target cannot loop the recovery.
+    const target = isMain && !blocked.has(url) ? lastAllowedMain : "about:blank";
+    blocked.add(url);
+    frame
+      .goto?.(target, { waitUntil: "domcontentloaded", timeout: 10000 })
+      ?.catch((error) => {
+        logger?.debug("outcome guard recovery failed; closing the page", {
+          error: String(error),
+        });
+        return page.close().catch(() => {});
+      })
+      ?.finally(() => {
+        recovering = false;
+      });
+  });
+}
+
+/**
  * @param {{ page: RawPage, context: RawContext, browser: import("./types.mjs").RawBrowser | null }} opened
  * @param {GuardPolicy} policy
  * @param {Fingerprint | null} fingerprint
@@ -242,6 +317,7 @@ export function createCamoufoxEngine(deps) {
       const opened = await openBrowser(playwright, options, launchOptions, logger);
       try {
         await installRouteGuard(opened.context, guard, logger);
+        installOutcomeGuard(opened.page, guard, logger);
         closePopups(opened.context, opened.page, logger);
         return makeSession(opened, guard, fingerprint, logger);
       } catch (error) {
