@@ -8,9 +8,10 @@
  *
  * This script never downloads browsers. It starts a loopback HTTP server and checks
  * that the engine guard refuses loopback, a real redirect hop to a private IP, repeated
- * requests to a hostname that resolves to loopback (Firefox proxy failover), popups and a
- * service-worker registration. It is deliberately outside the `*.test.mjs` glob so
- * `npm test` stays browser-free.
+ * requests to a hostname that resolves to loopback (Firefox proxy failover, fired twice),
+ * the iframe-document rule (http iframe documents blocked twice, https public iframe
+ * allowed), popups and a service-worker registration. It is deliberately outside the
+ * `*.test.mjs` glob so `npm test` stays browser-free.
  */
 
 import assert from "node:assert/strict";
@@ -94,9 +95,10 @@ async function checkLoopback(session, hits, base) {
 /**
  * A public hostname whose DNS answer is loopback must stay blocked on the second request
  * too. Firefox marks a failing proxy as down; with `network.proxy.failover_direct` left at
- * its default (true) a later request goes DIRECT and reaches the local server. The iframe
- * request is a subresource, so the PAC (not the main-frame allowlist) is the layer under
- * test.
+ * its default (true) a later request goes DIRECT and reaches the local server. The request
+ * here is a SUBRESOURCE (an <img>): plain-http iframe DOCUMENTS are denied by the
+ * frame-document rule before the PAC is even consulted, so the PAC failover is the layer
+ * under test. Fired twice: the server must see zero requests both times.
  *
  * @param {import("playwright-core").Page} page
  * @param {string[]} hits
@@ -106,11 +108,58 @@ async function checkRepeatedLoopback(page, hits, port) {
   const target = `http://foo.traefik.me:${port}/repeat`;
   const before = hits.length;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    await page.setContent(`<!doctype html><iframe src="${target}"></iframe>`);
+    await page.setContent(`<!doctype html><img src="${target}">`);
     await wait(500);
   }
   assert.equal(hits.length, before, "both requests must be blocked before the server is hit");
-  console.log("PASS repeated DNS-to-loopback requests blocked (server saw zero)");
+  console.log("PASS repeated DNS-to-loopback subresource requests blocked (server saw zero)");
+}
+
+/**
+ * The iframe-document rule (PLAN I4, W6b item 2) in a real browser, with the two-request
+ * rule: an iframe to an http URL is a document navigation in a child frame and must be
+ * denied even though the host is public (foo.traefik.me is a public name that resolves to
+ * 127.0.0.1). Fired twice; the server must see zero requests and the guard must abort both.
+ * An iframe to an https public host is NOT restricted to the selected sites and must not be
+ * aborted by the guard.
+ *
+ * @param {import("playwright-core").Page} page
+ * @param {string[]} hits
+ * @param {number} port
+ * @param {{ url: string, error: string }[]} failures
+ */
+async function checkIframeRule(page, hits, port, failures) {
+  const target = `http://foo.traefik.me:${port}/iframe-http`;
+  const before = hits.length;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.setContent(`<!doctype html><iframe src="${target}"></iframe>`);
+    await wait(500);
+  }
+  assert.equal(
+    hits.length,
+    before,
+    "the http iframe document must be blocked before the server is hit (two requests, zero hits)",
+  );
+  // A guard abort surfaces as net::ERR_BLOCKED_BY_CLIENT in Chromium and NS_ERROR_FAILURE in
+  // Firefox; either way both iframe requests must have failed (they would otherwise reach
+  // the loopback server, since foo.traefik.me resolves to 127.0.0.1).
+  const aborted = failures.filter((entry) => entry.url.includes("/iframe-http"));
+  assert.equal(aborted.length, 2, "both iframe requests must fail (blocked by the guard)");
+  console.log("PASS http iframe documents blocked twice (server saw zero, both failed)");
+
+  const httpsTarget = "https://example.com/widget";
+  await page.setContent(`<!doctype html><iframe src="${httpsTarget}"></iframe>`);
+  await wait(1000);
+  assert.equal(
+    failures.some(
+      (entry) =>
+        entry.url === httpsTarget &&
+        (entry.error.includes("blockedbyclient") || entry.error === "NS_ERROR_FAILURE"),
+    ),
+    false,
+    "an https iframe to a public host must not be blocked by the guard",
+  );
+  console.log("PASS https iframe to a public host not blocked by the guard");
 }
 
 /**
@@ -134,7 +183,17 @@ async function checkRedirect(page, hits, base) {
     );
   await wait(500);
   assert.equal(hits.includes("/redirect-target"), false, "redirect hop must be blocked");
-  assert.notEqual(new URL(page.url()).hostname, "127.0.0.1", "page must not land on loopback");
+  // The blocked navigation leaves an error page that CARRIES the attempted URL, so
+  // page.url() alone is not evidence of a load: assert on what actually matters — the
+  // server saw no request and no loopback content is in the document.
+  const bodyText = await page
+    .evaluate("document.body ? document.body.innerText : ''")
+    .catch(() => "");
+  assert.equal(
+    String(bodyText).includes("loopback"),
+    false,
+    "the loopback page must never load (goto outcome: " + result.slice(0, 60) + ")",
+  );
   console.log(`PASS redirect hop to a private IP blocked (${result.slice(0, 60)})`);
 }
 
@@ -165,12 +224,20 @@ async function checkServiceWorker(page) {
   await page.goto("https://example.com/sw-test", { waitUntil: "domcontentloaded" });
   const result = String(
     await page.evaluate(
-      "navigator.serviceWorker.register('/sw.js').then(() => 'registered', (e) => 'rejected: ' + e.message)",
+      "navigator.serviceWorker.register('/sw.js').then(" +
+        "async () => 'registrations=' + (await navigator.serviceWorker.getRegistrations()).length, " +
+        "(e) => 'rejected: ' + e.message)",
     ),
   );
-  assert.match(result, /^rejected:/, "service-worker registration must be rejected");
+  // With serviceWorkers: "block" no worker may start. Chromium rejects register(); Firefox
+  // 152 resolves the promise but records zero registrations — assert the invariant, not
+  // the promise outcome.
+  if (!result.startsWith("rejected:")) {
+    assert.equal(result, "registrations=0", `no registration may persist (got ${result})`);
+  }
+  await wait(500);
   assert.equal(page.context().serviceWorkers().length, 0, "no service worker may start");
-  console.log("PASS service-worker registration rejected");
+  console.log(`PASS service-worker registration blocked (${result})`);
 }
 
 /** @param {string} name */
@@ -183,8 +250,15 @@ async function run(name) {
   const session = await makeEngine(name).launch({ guard: policy, headless: true });
   const page = /** @type {import("playwright-core").Page} */ (session.page);
   try {
+    console.log(`browser: ${await page.evaluate("navigator.userAgent")}`);
+    /** @type {{ url: string, error: string }[]} */
+    const failures = [];
+    page.on("requestfailed", (request) => {
+      failures.push({ url: request.url(), error: request.failure()?.errorText ?? "" });
+    });
     await checkLoopback(session, hits, base);
     await checkRepeatedLoopback(page, hits, port);
+    await checkIframeRule(page, hits, port, failures);
     await checkRedirect(page, hits, base);
     await checkPopup(page, hits, base);
     await checkServiceWorker(page);

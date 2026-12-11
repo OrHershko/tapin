@@ -9,6 +9,10 @@
  *   level, and `cause` is serialized one level deep. An error's own `toJSON` is never trusted.
  * - Logging never throws: throwing getters, BigInt, symbols, Map/Set, binary data, deep graphs,
  *   huge strings and failing `JSON.stringify` all degrade to safe markers instead of exceptions.
+ * - The default stderr sink owns the stream's `error` handling: when the reader of our stderr
+ *   pipe is gone (a SIGKILLed supervisor, PLAN §5.7) the first write fails with EPIPE, which
+ *   would otherwise become an uncaughtException that logs to the same broken stream and spins
+ *   the process forever; the stream is marked dead instead, so logging never throws.
  */
 
 /** @typedef {"error" | "warn" | "info" | "debug"} LogLevel */
@@ -297,10 +301,32 @@ function fallbackLine(level) {
   return `{"level":"${level}","msg":"[unserializable log record]"}`;
 }
 
-/** Default sink: one line per record on stderr, never `console.*`.
- * @param {string} line @returns {void} */
+/**
+ * True once stderr has failed (EPIPE when the supervisor died, or any other write error): the
+ * default sink below becomes a no-op instead of throwing.
+ */
+let stderrDead = false;
+
+// This module owns the default stderr sink, so it owns the stream's error event; EPIPE is the
+// expected case and any error marks the stream dead. The handler never rethrows.
+process.stderr.on("error", () => {
+  stderrDead = true;
+});
+
+/**
+ * Default sink: one line per record on stderr, never `console.*`; a dead stream is skipped.
+ * @param {string} line
+ * @returns {void}
+ */
 function writeStderr(line) {
-  process.stderr.write(`${line}\n`);
+  if (stderrDead || process.stderr.destroyed) return;
+  try {
+    process.stderr.write(`${line}\n`, (error) => {
+      if (error) stderrDead = true;
+    });
+  } catch {
+    stderrDead = true;
+  }
 }
 
 /**

@@ -288,17 +288,19 @@ export function createFakePlaywright(options = {}) {
 /**
  * @param {string} url
  * @param {boolean} isMainFrame
- * @param {{ abort?: (reason?: string) => Promise<void>, continue?: () => Promise<void> }} [outcome]
+ * @param {{ abort?: (reason?: string) => Promise<void>, continue?: () => Promise<void>, resourceType?: string, navigation?: boolean }} [outcome]
  */
 export function fakeRoute(url, isMainFrame, outcome = {}) {
   const page = new FakePage();
+  const resourceType = outcome.resourceType ?? (isMainFrame ? "document" : "fetch");
+  const navigation = outcome.navigation ?? resourceType === "document";
   return {
     request: () => ({
       url: () => url,
-      isNavigationRequest: () => true,
+      isNavigationRequest: () => navigation,
       frame: () => ({ parentFrame: () => (isMainFrame ? null : {}) }),
       method: () => "GET",
-      resourceType: () => (isMainFrame ? "document" : "fetch"),
+      resourceType: () => resourceType,
       headers: () => ({ accept: "*/*", ":authority": "ignored" }),
       postData: () => null,
     }),

@@ -21,14 +21,14 @@
 import dns from "node:dns";
 
 import { GuardError } from "../../errors.mjs";
-import { evaluateNavigation, evaluateRequest } from "../guard.mjs";
+
+import { decideByKind, decideByKindWithAddresses, requestKind } from "./classify.mjs";
 import {
   attachCapture,
   closeOpened,
   closePopups,
   clickTarget,
   goBack,
-  isTopNavigation,
   logBlocked,
   typeInto,
 } from "./types.mjs";
@@ -111,30 +111,26 @@ function needsResolution(url) {
 /**
  * @param {GuardPolicy} policy
  * @param {string} url
- * @param {boolean} isMainFrame
+ * @param {import("./classify.mjs").RequestKind} kind
  * @returns {GuardDecision}
  */
-function quickDecision(policy, url, isMainFrame) {
-  return isMainFrame
-    ? evaluateNavigation(policy, { url, isMainFrame: true })
-    : evaluateRequest(policy, { url });
+function quickDecision(policy, url, kind) {
+  return decideByKind(policy, url, kind);
 }
 
 /**
  * @param {GuardPolicy} policy
  * @param {string} url
- * @param {boolean} isMainFrame
+ * @param {import("./classify.mjs").RequestKind} kind
  * @param {(host: string) => Promise<string[]>} resolve
  * @returns {Promise<GuardDecision>}
  */
-async function decideUrl(policy, url, isMainFrame, resolve) {
-  const quick = quickDecision(policy, url, isMainFrame);
+async function decideUrl(policy, url, kind, resolve) {
+  const quick = quickDecision(policy, url, kind);
   if (!quick.allow || !needsResolution(url)) return quick;
   const host = new URL(url).hostname;
   const resolvedAddresses = await resolve(host);
-  return isMainFrame
-    ? evaluateNavigation(policy, { url, isMainFrame: true, resolvedAddresses })
-    : evaluateRequest(policy, { url, resolvedAddresses });
+  return decideByKindWithAddresses(policy, url, kind, resolvedAddresses);
 }
 
 /**
@@ -147,8 +143,7 @@ async function decideUrl(policy, url, isMainFrame, resolve) {
 async function installRouteGuard(context, policy, resolve, logger) {
   await context.route("**/*", async (route) => {
     const request = route.request();
-    const isMainFrame = isTopNavigation(request);
-    const decision = await decideUrl(policy, request.url(), isMainFrame, resolve);
+    const decision = await decideUrl(policy, request.url(), requestKind(request), resolve);
     if (!decision.allow) {
       logBlocked(logger, decision.reason, request.url());
       await route.abort("blockedbyclient");
@@ -156,6 +151,21 @@ async function installRouteGuard(context, policy, resolve, logger) {
     }
     await route.continue();
   });
+}
+
+/**
+ * Classify a paused CDP request: `Document` in the main frame is a main-frame navigation,
+ * `Document` in any other frame is an IFRAME DOCUMENT (https only, PLAN I4), everything else
+ * is a subresource. When the main frame id could not be read, every Document is treated as
+ * main (the stricter reading).
+ *
+ * @param {FetchPausedEvent} event
+ * @param {string} mainFrame
+ * @returns {import("./classify.mjs").RequestKind}
+ */
+function pausedKind(event, mainFrame) {
+  if (event.resourceType !== "Document") return "resource";
+  return !mainFrame || event.frameId === mainFrame ? "main" : "frame";
 }
 
 /**
@@ -168,16 +178,13 @@ async function installRouteGuard(context, policy, resolve, logger) {
  * @returns {Promise<void>}
  */
 async function handlePaused(cdp, event, policy, resolve, mainFrame, logger) {
-  const isMainFrame =
-    event.resourceType === "Document" && (!mainFrame || event.frameId === mainFrame);
-  /** @type {GuardDecision} */
-  let decision;
-  try {
-    decision = await decideUrl(policy, event.request.url, isMainFrame, resolve);
-  } catch (error) {
-    logger?.debug("cdp guard decision failed", { error: String(error) });
-    decision = { allow: false, reason: "guard-error" };
-  }
+  const decision = await decideUrlSafe(
+    policy,
+    event.request.url,
+    pausedKind(event, mainFrame),
+    resolve,
+    logger,
+  );
   if (!decision.allow) logBlocked(logger, decision.reason, event.request.url);
   try {
     await cdp.send(
@@ -188,6 +195,23 @@ async function handlePaused(cdp, event, policy, resolve, mainFrame, logger) {
     );
   } catch (error) {
     logger?.debug("cdp request handling failed", { error: String(error) });
+  }
+}
+
+/**
+ * @param {GuardPolicy} policy
+ * @param {string} url
+ * @param {import("./classify.mjs").RequestKind} kind
+ * @param {(host: string) => Promise<string[]>} resolve
+ * @param {Logger | undefined} logger
+ * @returns {Promise<GuardDecision>}
+ */
+async function decideUrlSafe(policy, url, kind, resolve, logger) {
+  try {
+    return await decideUrl(policy, url, kind, resolve);
+  } catch (error) {
+    logger?.debug("cdp guard decision failed", { error: String(error) });
+    return { allow: false, reason: "guard-error" };
   }
 }
 
@@ -234,8 +258,10 @@ async function openBrowser(playwright, options, logger) {
   const launchOptions = {
     headless: options.headless ?? false,
     chromiumSandbox: true,
-    // Playwright already uses pipe transport; keep it explicit and never open a debug port.
-    args: ["--window-size=470,980", "--window-position=0,0", "--remote-debugging-pipe"],
+    // Playwright drives Chromium over its own pipe transport by default and rejects an
+    // explicit --remote-debugging-pipe arg, so no debugging flag is passed at all: no debug
+    // port is ever opened.
+    args: ["--window-size=470,980", "--window-position=0,0"],
   };
   const contextOptions = {
     viewport: { width: 430, height: 860 },
@@ -272,7 +298,7 @@ async function openBrowser(playwright, options, logger) {
  * @returns {Promise<void>}
  */
 async function guardedGoto(page, policy, resolve, url) {
-  const decision = await decideUrl(policy, url, true, resolve);
+  const decision = await decideUrl(policy, url, "main", resolve);
   if (!decision.allow) throw new GuardError(`navigation blocked: ${decision.reason}`);
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
 }

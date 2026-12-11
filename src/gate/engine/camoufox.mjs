@@ -7,7 +7,9 @@
  * Invariants this module protects (PLAN §4/I4):
  * - the PAC is installed through `network.proxy.autoconfig_url` as a data URL, so
  *   Firefox enforces the private-host rule on every request including redirect hops;
- * - a Playwright route additionally enforces the main-frame allowlist and request rules;
+ * - a Playwright route additionally decides what the PAC cannot see (it has no frame context):
+ *   the main-frame allowlist, iframe documents (https to a public host only) and the
+ *   subresource rules;
  * - popups are closed and service workers blocked;
  * - the fingerprint passed in is the fingerprint actually used (cloned, never mutated),
  *   so the caller can persist it for session continuity. This is stable device identity
@@ -18,15 +20,15 @@
  */
 
 import { GuardError } from "../../errors.mjs";
-import { evaluateNavigation, evaluateRequest } from "../guard.mjs";
+import { evaluateNavigation } from "../guard.mjs";
 import { buildPac, pacDataUrl } from "../pac.mjs";
+import { decideByKind, requestKind } from "./classify.mjs";
 import {
   attachCapture,
   closeOpened,
   closePopups,
   clickTarget,
   goBack,
-  isTopNavigation,
   logBlocked,
   typeInto,
 } from "./types.mjs";
@@ -161,10 +163,9 @@ async function openBrowser(playwright, options, launchOptions, logger) {
 async function installRouteGuard(context, policy, logger) {
   await context.route("**/*", async (route) => {
     const request = route.request();
-    const isMainFrame = isTopNavigation(request);
-    const decision = isMainFrame
-      ? evaluateNavigation(policy, { url: request.url(), isMainFrame: true })
-      : evaluateRequest(policy, { url: request.url() });
+    // Main-frame navigation / iframe document / subresource: the PAC below cannot see frame
+    // kinds, so the route decides them here (iframe documents must be https, PLAN I4).
+    const decision = decideByKind(policy, request.url(), requestKind(request));
     if (!decision.allow) {
       logBlocked(logger, decision.reason, request.url());
       await route.abort("blockedbyclient");
