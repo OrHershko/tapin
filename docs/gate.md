@@ -138,6 +138,9 @@ node scripts/gen-route-table.mjs
 - `status` and `close` are the only agent routes that work in every state. All other agent
   routes answer `403 {"error":"locked"}` until Done. A restored session alone is not enough;
   the owner must always press Done.
+- `status` masks `host` and `title` as empty strings for the agent until Done, so an agent
+  cannot observe the page the owner is typing credentials into. The phone role keeps the
+  full status; the JSON shape is unchanged for both roles.
 - `click`/`insert` exist only when `agent.input` is on; `cookies`/`storage`/`reqlog`/
   `fetch` exist only when `agent.unsafeCredentialAccess` is on. A disabled route answers
   exactly like an unknown route (`404 {"error":"route"}`).

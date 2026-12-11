@@ -41,7 +41,7 @@
 
 /**
  * @typedef {RouteInfo & { handler: string }} RouteSpec
- * @typedef {(ctx: import("./server.mjs").GateRuntime, body: Record<string, unknown>, query: URLSearchParams) => Promise<import("./server.mjs").HandlerResult>} RouteHandler
+ * @typedef {(ctx: import("./server.mjs").GateRuntime, body: Record<string, unknown>, query: URLSearchParams, role?: "phone" | "agent") => Promise<import("./server.mjs").HandlerResult>} RouteHandler
  * @typedef {RouteInfo & { handler: RouteHandler }} GateRoute
  */
 

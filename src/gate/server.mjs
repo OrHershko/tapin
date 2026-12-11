@@ -26,7 +26,7 @@ import { evaluateNavigation } from "./guard.mjs";
 import { handleRequest } from "./http.mjs";
 import { pageTitle, probeInPage, tapAt } from "./page.mjs";
 import { createRouteTable } from "./routes.mjs";
-import { markDone, markLogin, markPair, statusPayload } from "./state.mjs";
+import { agentOpen, markDone, markLogin, markPair, statusPayload } from "./state.mjs";
 
 /**
  * @typedef {import("./state.mjs").GateState} GateState
@@ -70,7 +70,7 @@ import { markDone, markLogin, markPair, statusPayload } from "./state.mjs";
  * @property {(() => Promise<void>)} [after] Runs after the response is flushed.
  */
 
-/** @typedef {(runtime: GateRuntime, body: Record<string, unknown>, query: URLSearchParams) => Promise<HandlerResult>} RouteHandler */
+/** @typedef {(runtime: GateRuntime, body: Record<string, unknown>, query: URLSearchParams, role?: "phone" | "agent") => Promise<HandlerResult>} RouteHandler */
 
 /** @param {number} status @param {string} error @returns {HandlerResult} */
 function failure(status, error) {
@@ -131,12 +131,23 @@ async function handleFrame(runtime) {
   };
 }
 
-/** @param {GateRuntime} runtime @returns {Promise<HandlerResult>} */
-async function handleStatus(runtime) {
+/**
+ * Both roles may call `status` in every state, but the agent must not learn which page the
+ * owner is on before Done: it could otherwise watch the owner type a password or 2FA code.
+ * The phone role keeps the full status; the JSON shape is unchanged for the agent.
+ *
+ * @param {GateRuntime} runtime
+ * @param {Record<string, unknown>} _body
+ * @param {URLSearchParams} _query
+ * @param {"phone" | "agent"} [role]
+ * @returns {Promise<HandlerResult>}
+ */
+async function handleStatus(runtime, _body, _query, role = "phone") {
+  const hidden = role === "agent" && !agentOpen(runtime.state);
   const session = runtime.state.session;
-  const title = session ? await pageTitle(session) : "";
+  const title = hidden || !session ? "" : await pageTitle(session);
   const payload = statusPayload(runtime.state, {
-    host: currentHost(runtime),
+    host: hidden ? "" : currentHost(runtime),
     title,
     fp: fpHash(runtime.state.fingerprint),
     vault: fs.existsSync(runtime.vaultFile),
