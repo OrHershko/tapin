@@ -130,8 +130,11 @@ implemented. v0.1 defines it as a **UI-child stdout event**: the UI child emits
 supervisor marks the stack paired when `count > 0`; if the count is still 0 when
 `now - startedAt >= ui.pairWindowMin * 60000`, it stops everything (exit 0, reason
 "pair window expired with no pairing"). This event is an addition to the §5.7 child stdout
-protocol and is implemented by the UI task; the supervisor side is tested with fake children
-(`test/fixtures/children/ui-fake.mjs`, `--pair-after=MS`).
+protocol. The real UI child (`src/ui/main.mjs`) emits it after every successful pairing through
+an injected `onPaired(count)` dependency (library code never prints); the supervisor side is
+tested both with fake children (`test/fixtures/children/ui-fake.mjs`, `--pair-after=MS`) and with
+the real `src/ui/main.mjs` against a stub gate
+(`test/run/supervisor-failures.test.mjs`, "the REAL ui child emits paired ...").
 
 ## Tests
 

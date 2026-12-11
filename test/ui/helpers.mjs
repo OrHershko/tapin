@@ -146,6 +146,7 @@ export function makeClock(start = Date.UTC(2026, 0, 2, 3, 4, 5)) {
  * @param {string} [options.vaultDir]
  * @param {(ms: number) => Promise<void>} [options.sleep]
  * @param {boolean} [options.captureLogs]
+ * @param {(count: number) => void} [options.onPaired]
  * @returns {Promise<UiFixture>}
  */
 export async function startTestUi(options = {}) {
@@ -180,6 +181,7 @@ export async function startTestUi(options = {}) {
       }),
     page: options.page ?? fakePage,
     port: 0,
+    onPaired: options.onPaired,
   });
   return {
     port: ui.port,

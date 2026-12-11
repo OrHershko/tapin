@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { readFile } from "node:fs/promises";
+
 import { ConfigError } from "../../src/errors.mjs";
-import { anyContains, dirEmpty, makeHarness } from "./supervisor-harness.mjs";
+import { GATE_STUB, REAL_UI, anyContains, dirEmpty, makeHarness } from "./supervisor-harness.mjs";
 
 /** @param {import("./supervisor-harness.mjs").Harness} h @returns {Promise<void>} */
 async function waitReady(h) {
@@ -148,5 +150,33 @@ test("a pairing within the window keeps the stack alive (no self-stop)", async (
   const res = await h.result;
   assert.equal(res.code, 0);
   assert.match(res.reason, /signal SIGHUP/);
+  assert.ok(await dirEmpty(h.runDir));
+});
+
+test("the REAL ui child emits paired and keeps a 1.5 s window stack alive", async (t) => {
+  const h = await makeHarness(t, {
+    gateMain: GATE_STUB,
+    uiMain: REAL_UI,
+    pairWindowMs: 1500,
+  });
+  await waitReady(h);
+  const readyLine = h.printed.find((l) => l.startsWith("READY pair_link_file="));
+  assert.ok(readyLine !== undefined);
+  const link = await readFile(readyLine.slice("READY pair_link_file=".length), "utf8");
+  const url = new URL(link.trim());
+  await new Promise((r) => setTimeout(r, 300)); // pair late enough to exercise the event
+  const response = await fetch(url, { redirect: "manual" });
+  assert.equal(response.status, 302, "the real UI must pair against the stub gate");
+  assert.ok(
+    await h.waitFor(() => h.logs.some((l) => l.includes('"msg":"paired event"')), 2000),
+    "the real UI must emit the paired event",
+  );
+  await new Promise((r) => setTimeout(r, 3000)); // well past the 1.5 s window
+  assert.ok(!(await dirEmpty(h.runDir)), "a paired stack must not self-stop");
+  assert.ok(!h.logs.some((l) => l.includes("pair window expired")));
+  h.sup.signal("SIGTERM");
+  const res = await h.result;
+  assert.equal(res.code, 0);
+  assert.match(res.reason, /signal SIGTERM/);
   assert.ok(await dirEmpty(h.runDir));
 });

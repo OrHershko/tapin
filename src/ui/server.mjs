@@ -61,6 +61,7 @@ const ENCODED_SEPARATOR = /%2f|%5c|%00/i;
  * @property {import("./proxy.mjs").GateClient} gate
  * @property {() => Promise<PageModule>} page
  * @property {(size: number) => Buffer} rng
+ * @property {(count: number) => void} [onPaired] Called after each successful pairing.
  * @property {import("../logger.mjs").Logger} logger
  * @property {() => number} listenPort
  */

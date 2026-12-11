@@ -96,6 +96,7 @@ const FORBIDDEN_SCHEMES = new Set([
  * @property {import("./proxy.mjs").GateClient} gate
  * @property {() => Promise<import("./server.mjs").PageModule>} page
  * @property {(size: number) => Buffer} rng
+ * @property {(count: number) => void} [onPaired] Called after each successful pairing.
  * @property {import("../logger.mjs").Logger} logger
  */
 
@@ -190,7 +191,9 @@ async function pair(opts, req, res, candidate) {
     return deny(res, 403, "pair link expired or already used");
   }
   const value = opts.pairing.commit();
-  opts.logger.info("paired", { pairedCount: opts.pairing.getState().pairedCount });
+  const pairedCount = opts.pairing.getState().pairedCount;
+  if (opts.onPaired) opts.onPaired(pairedCount);
+  opts.logger.info("paired", { pairedCount });
   send(res, 302, { location: "/", "set-cookie": sessionCookie(value) }, "");
 }
 

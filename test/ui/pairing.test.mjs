@@ -95,6 +95,27 @@ test("pairing: maxPairings replaces the previous session", async (t) => {
   assert.equal(fx.ui.getState().pairedCount, 2);
 });
 
+test("pairing: onPaired fires once per successful pairing, never for a refused key", async (t) => {
+  /** @type {number[]} */
+  const counts = [];
+  const fx = await startTestUi({
+    config: { ui: { maxPairings: 2 } },
+    onPaired: (count) => counts.push(count),
+  });
+  t.after(() => fx.close());
+  const wrong = await request(fx.port, `/?k=${"0".repeat(32)}`);
+  assert.equal(wrong.status, 403);
+  assert.deepEqual(counts, []);
+  assert.notEqual(await pair(fx.port), "");
+  assert.deepEqual(counts, [1]);
+  const second = await request(fx.port, `/?k=${PAIR_KEY}`);
+  assert.equal(second.status, 302);
+  assert.deepEqual(counts, [1, 2]);
+  const exhausted = await request(fx.port, `/?k=${PAIR_KEY}`);
+  assert.equal(exhausted.status, 403);
+  assert.deepEqual(counts, [1, 2], "a refused pairing must not fire the event");
+});
+
 test("pairing: a failed gate pair call rolls the reservation back", async (t) => {
   const fx = await startTestUi();
   t.after(() => fx.close());

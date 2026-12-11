@@ -24,14 +24,16 @@ The supervisor spawns `src/ui/main.mjs` and writes one JSON line to stdin (PLAN 
 ```
 
 `boot.mjs` rejects unknown keys, malformed tokens, relative vault paths and invalid host
-specs. stdout carries JSON events only: `{"event":"ready","port":n}` once listening and
-`{"event":"stopped","reason":"..."}` before exit. stdin EOF means the supervisor died and
-closes the server. Exit codes: `0` clean, `2` invalid boot message, `1` runtime failure or a
+specs. stdout carries JSON events only: `{"event":"ready","port":n}` once listening,
+`{"event":"paired","count":n}` after every successful pairing (the supervisor's pair-window
+watch) and `{"event":"stopped","reason":"..."}` before exit. stdin EOF means the supervisor died
+and closes the server. Exit codes: `0` clean, `2` invalid boot message, `1` runtime failure or a
 lockout burn (so the supervisor tears the whole stack down).
 
 `startUi(boot, deps)` is the library entry point. `deps` accepts `logger`, `now`, `rng`,
-`sleep`, `fetch`, `page` (tests inject a fake page module), `port` (`0` = ephemeral, tests)
-and `onClose`. It returns `{port, close(reason), getState()}`. `getState()` includes
+`sleep`, `fetch`, `page` (tests inject a fake page module), `port` (`0` = ephemeral, tests),
+`onClose` and `onPaired(count)` (the entry point turns it into the stdout event; the library
+never prints). It returns `{port, close(reason), getState()}`. `getState()` includes
 `pairedCount`, `pairingClosed`, `windowExpiresAt`, `burned`, `sessionActive`, `closed`,
 `reason` and `port`.
 

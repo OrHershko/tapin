@@ -19,6 +19,8 @@ export const GATE_FAKE = fileURLToPath(
   new URL("../fixtures/children/gate-fake.mjs", import.meta.url),
 );
 export const UI_FAKE = fileURLToPath(new URL("../fixtures/children/ui-fake.mjs", import.meta.url));
+export const GATE_STUB = fileURLToPath(new URL("./gate-stub-child.mjs", import.meta.url));
+export const REAL_UI = fileURLToPath(new URL("../../src/ui/main.mjs", import.meta.url));
 export const FAKE_TS = fileURLToPath(new URL("../fixtures/tailscale-fake", import.meta.url));
 export const SITES_DIR = fileURLToPath(new URL("../../sites", import.meta.url));
 
@@ -81,6 +83,8 @@ export function makeConfig(home, over = {}) {
  * @property {Record<string, unknown>} [config] config overrides (ui/remote)
  * @property {number} [readyTimeoutMs]
  * @property {number} [pairWindowMs]
+ * @property {string} [gateMain] child entry override (a real UI test uses the stub gate)
+ * @property {string} [uiMain] child entry override (a real UI test uses src/ui/main.mjs)
  * @property {(bin: string, args: string[]) => unknown} [execResult]
  * @property {import("../../src/run/tailscale.mjs").FetchLike} [fetch]
  * @property {string[]} [siteIds]
@@ -236,8 +240,8 @@ function makeDeps(rec) {
     exec: /** @type {import("../../src/run/tailscale.mjs").ExecFn} */ (rec.exec),
     logger: rec.logger,
     print: (line) => rec.printed.push(line),
-    gateMain: GATE_FAKE,
-    uiMain: UI_FAKE,
+    gateMain: optsRef.gateMain ?? GATE_FAKE,
+    uiMain: optsRef.uiMain ?? UI_FAKE,
     tailscaleBin: FAKE_TS,
     fetch: optsRef.fetch,
     readyTimeoutMs: optsRef.readyTimeoutMs ?? 5000,

@@ -42,6 +42,7 @@ const PAGE_MODULE_DEFAULT = [".", "page", "index.mjs"].join("/");
  * @property {string} [pageModuleSpecifier] Module specifier for the default page loader (tests).
  * @property {number} [port] Listen port override; 0 selects an ephemeral port (tests).
  * @property {(reason: string) => void} [onClose] Called once after the server is closed.
+ * @property {(count: number) => void} [onPaired] Called after each successful pairing.
  */
 
 /**
@@ -196,6 +197,7 @@ function createComponents(cfg, parts, closeState, runtime) {
     gate,
     page: createPageLoader(deps),
     rng,
+    onPaired: deps.onPaired,
     logger,
     listenPort: () => runtime.listenPort,
   });
