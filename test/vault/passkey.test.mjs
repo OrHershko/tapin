@@ -30,6 +30,22 @@ test("PRF: same output and salt give the same wrapping key; a different output d
   other.fill(0);
 });
 
+test("the HKDF info is the frozen format-v1 value (exact bytes)", () => {
+  const prf = Buffer.from("00112233445566778899aabbccddeeff".repeat(2), "hex");
+  const prfSalt = Buffer.from("fedcba9876543210fedcba9876543210", "hex");
+  // Frozen on-disk format v1: changing these bytes orphans every existing passkey.enc.
+  const frozenInfoHex = "6167656e7472792d706173736b65792d7631";
+  const expected = Buffer.from(
+    crypto.hkdfSync("sha256", prf, prfSalt, Buffer.from(frozenInfoHex, "hex"), 32),
+  );
+  const derived = prfWrappingKey(prf, prfSalt);
+  assert.equal(derived.toString("hex"), expected.toString("hex"));
+  assert.equal(
+    derived.toString("hex"),
+    "b40102cfae01ee358d07a297e5ac3b518684484e1776cee4b13c10963be2c579",
+  );
+});
+
 test("PRF: a short or missing output/salt is refused", () => {
   assert.throws(() => prfWrappingKey(crypto.randomBytes(31), crypto.randomBytes(32)), passkeyError);
   assert.throws(() => prfWrappingKey(null, crypto.randomBytes(32)), passkeyError);
