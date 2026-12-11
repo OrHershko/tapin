@@ -4,11 +4,11 @@
 site or a browser binary: it builds a `GuardPolicy` and asks an engine to `launch` a
 session.
 
-| engine     | family                         | default | guard installation                                           |
-| ---------- | ------------------------------ | ------- | ------------------------------------------------------------ |
-| `camoufox` | pinned Camoufox (Firefox)      | yes     | PAC data URL for every request + Playwright route for frames |
-| `chromium` | Playwright Chromium            | no      | Playwright route + CDP `Fetch` for redirect hops             |
-| `fake`     | in-memory deterministic engine | tests   | the same `evaluateNavigation` rule, in JavaScript            |
+| engine     | family                         | default | guard installation                                                                            |
+| ---------- | ------------------------------ | ------- | --------------------------------------------------------------------------------------------- |
+| `camoufox` | pinned Camoufox (Firefox)      | yes     | PAC data URL for every request + Playwright route for frames + `framenavigated` outcome guard |
+| `chromium` | Playwright Chromium            | no      | Playwright route + CDP `Fetch` for redirect hops on the page and every iframe target          |
+| `fake`     | in-memory deterministic engine | tests   | the same `evaluateNavigation` rule, in JavaScript                                             |
 
 The engine name comes from the `engine` config value (`camoufox` by default) and can be
 overridden with `--engine` on the CLI. `listEngines()` returns the two real engines;
@@ -120,14 +120,23 @@ Engine-specific enforcement:
   send later requests DIRECT around the PAC. IPv6 answers are classified by hand because
   `isInNet` is IPv4-only. A Playwright route additionally decides what the PAC cannot see
   (it has no frame context): the main-frame allowlist, the iframe-document rule and the
-  subresource rules.
+  subresource rules. Playwright calls a route handler only for the FIRST url of a redirect
+  chain, so the engine also attaches a `framenavigated` outcome guard that re-evaluates the
+  FINAL url of every frame (main frame: the allowlist; child frame: the iframe rule) and,
+  on a violation, navigates the frame back to the last allowed page (`about:blank` for a
+  child frame or a repeated violation). The route stays the first line; the outcome handler
+  never awaits a Playwright command inside the event.
 - **Chromium** gets a context route for the first request of every frame and all
-  subresources, plus a CDP `Fetch` handler for redirect hops. The route and the paused-request
-  handler classify each request as main-frame / iframe document / subresource (`Document`
-  with a non-main `frameId` is an iframe document). The main frame id is read
-  once at startup; the paused-request handler never awaits another CDP round-trip
-  before continuing or failing the request. Names are resolved before a request is
-  allowed, and an unresolvable name fails closed.
+  subresources, plus a CDP `Fetch` handler for redirect hops (in `src/gate/engine/cdp.mjs`).
+  The route and the paused-request handler classify each request as main-frame / iframe
+  document / subresource (`Document` with a non-main `frameId` is an iframe document). The main
+  frame id is read once at startup; the paused-request handler never awaits another CDP
+  round-trip before continuing or failing the request. Names are resolved before a request
+  is allowed, and an unresolvable name fails closed. Cross-site iframes run as separate
+  targets, so the engine also enables `Fetch` on each frame's own session
+  (`context.newCDPSession(frame)`; same-process frames throw there and stay covered by the
+  page session) on every `frameattached`/`framenavigated`, and decides every `Document` in a
+  child target with the iframe rule.
 - **FakeEngine** calls `evaluateNavigation` in `goto`, so gate tests cannot exercise a
   fake that is more permissive than the real guard. Scripted requests are passed through
   the real `toRequestInfo` helper, so tests also see the same query stripping and
@@ -161,9 +170,12 @@ sandbox or the guard.
 - **WebSockets and browser-internal connections.** PAC and CDP coverage depends on the
   browser version. Treat a WebSocket as untrusted even when its initial URL looked
   public.
-- **Redirect hops inside cross-process iframes.** The Chromium CDP session is attached
-  to the main page; a redirect that happens entirely inside an out-of-process iframe
-  may not be visible to it.
+- **Redirect hops inside cross-process iframes (Chromium).** The engine enables `Fetch` on
+  every out-of-process iframe's own CDP target, so hops inside a cross-site iframe are
+  checked by code — but no Chromium binary was installed in the review environment, so this
+  specific path is verified by unit tests only, not against a real browser. In Camoufox the
+  `framenavigated` outcome guard covers the same case and IS covered by the real-browser
+  e2e (`test/e2e/engine.e2e.mjs`).
 - **Plain HTTP subresources.** They are allowed to public hosts by design; mixed-content
   blocking is the browser's job, not the guard's. Plain-HTTP iframe _documents_ are denied
   by `evaluateFrameDocument`; this carve-out applies to subresources only.

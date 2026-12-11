@@ -195,16 +195,22 @@ export function zeroKeys(state) {
  * @param {string | null} extras.fp
  * @param {boolean} extras.vault
  * @param {number} extras.captured
+ * @param {object} [options]
+ * @param {boolean} [options.maskActivity] True for the agent role while the agent gate is
+ *   closed: `taps` and `loggedIn` are owner activity and must not leak to the agent (the
+ *   tap count can reveal e.g. how many digits were entered on an on-screen keypad). The
+ *   phone role and the local `getState()` handle always pass false and keep the true values.
  * @returns {Record<string, unknown>}
  */
-export function statusPayload(state, extras) {
+export function statusPayload(state, extras, options = {}) {
+  const mask = options.maskActivity === true;
   return {
     host: extras.host,
     title: extras.title,
     fp: extras.fp,
-    loggedIn: state.loggedIn,
+    loggedIn: mask ? false : state.loggedIn,
     captured: extras.captured,
-    taps: state.taps,
+    taps: mask ? 0 : state.taps,
     state: wireState(state),
     doneCount: state.doneCount,
     doneAt: state.doneAt,

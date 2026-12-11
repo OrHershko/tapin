@@ -209,3 +209,19 @@ test("statusPayload exposes exactly the documented wire fields", () => {
     null,
   );
 });
+
+test("statusPayload maskActivity hides owner activity but keeps the JSON shape", () => {
+  const gate = state();
+  gate.taps = 7;
+  gate.phase = "unlocked";
+  gate.loggedIn = true;
+  gate.agentGate = false;
+  const extras = { host: "", title: "", fp: null, vault: false, captured: 0 };
+  const masked = statusPayload(gate, extras, { maskActivity: true });
+  assert.equal(masked.loggedIn, false);
+  assert.equal(masked.taps, 0);
+  assert.deepEqual(Object.keys(masked), Object.keys(statusPayload(gate, extras)));
+  const plain = statusPayload(gate, extras);
+  assert.equal(plain.loggedIn, true);
+  assert.equal(plain.taps, 7);
+});

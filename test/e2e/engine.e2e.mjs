@@ -206,6 +206,53 @@ async function checkRedirect(page, hits, base) {
 }
 
 /**
+ * F2: Playwright calls a route handler only for the FIRST url of a redirect chain (the
+ * routing NOTE in playwright-core's Page typings) and the Camoufox PAC diverts only
+ * private targets, so a 302 from an allowed page to a public-but-forbidden destination —
+ * plain http, or an unselected public https host — would otherwise become the main frame's
+ * final URL. The engine's framenavigated outcome guard must re-evaluate the destination and
+ * navigate back to the last allowed page.
+ *
+ * @param {import("playwright-core").Page} page
+ */
+async function checkRedirectDestination(page) {
+  await page.route("https://example.com/home", (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/html" },
+      body: "<!doctype html><title>home</title><p>home</p>",
+    }),
+  );
+  await page.goto("https://example.com/home", { waitUntil: "domcontentloaded", timeout: 10000 });
+  assert.equal(page.url(), "https://example.com/home");
+
+  const cases = [
+    { first: "https://example.com/to-http", location: "http://neverssl.com/" },
+    { first: "https://example.com/to-other", location: "https://example.org/" },
+  ];
+  for (const { first, location } of cases) {
+    await page.route(first, (route) =>
+      route.fulfill({ status: 302, headers: { location }, body: "" }),
+    );
+    await page
+      .goto(first, { waitUntil: "domcontentloaded", timeout: 15000 })
+      .catch(() => "navigation error");
+    await wait(1500);
+    assert.notEqual(
+      page.url(),
+      location,
+      `the redirect destination ${location} must never be the final main-frame URL (page.url()=${page.url()})`,
+    );
+    assert.equal(
+      page.url(),
+      "https://example.com/home",
+      "the outcome guard must bring the main frame back to the last allowed page",
+    );
+  }
+  console.log("PASS redirect destinations re-checked on the navigation outcome (F2)");
+}
+
+/**
  * @param {import("playwright-core").Page} page
  * @param {string[]} hits
  * @param {string} base
@@ -268,6 +315,7 @@ async function run(name) {
     await checkRepeatedLoopback(page, hits, port);
     await checkIframeRule(page, hits, port, failures);
     await checkRedirect(page, hits, base);
+    await checkRedirectDestination(page);
     await checkPopup(page, hits, base);
     await checkServiceWorker(page);
   } finally {

@@ -151,7 +151,9 @@
  * @property {() => Promise<Cookie[]>} cookies
  * @property {() => RawBrowser | null} browser
  * @property {() => Promise<void>} close
- * @property {(page: RawPage) => Promise<RawCdp>} newCDPSession
+ * @property {(page: RawPage | RawFrame) => Promise<RawCdp>} newCDPSession
+ *   For a Page: the page target's session. For a Frame: the frame's own session when it
+ *   is out-of-process (Playwright throws for same-process frames).
  */
 
 /**
@@ -176,6 +178,8 @@
  * @typedef {object} RawFrame
  * @property {() => RawFrame | null} parentFrame
  * @property {() => string} [name]
+ * @property {() => string} url Final URL of the frame's current document.
+ * @property {(url: string, options?: Record<string, unknown>) => Promise<unknown>} [goto] Navigate this frame.
  */
 
 /**
@@ -198,6 +202,7 @@
 /**
  * @typedef {object} RawPage
  * @property {() => string} url
+ * @property {() => RawFrame} mainFrame The page's main frame (identity is stable).
  * @property {(url: string, options: Record<string, unknown>) => Promise<unknown>} goto
  * @property {(options: Record<string, unknown>) => Promise<unknown>} goBack
  * @property {(options: Record<string, unknown>) => Promise<Uint8Array>} screenshot

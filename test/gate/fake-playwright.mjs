@@ -6,6 +6,51 @@
  * @typedef {(value: unknown) => void} Handler
  */
 
+export class FakeFrame {
+  /**
+   * @param {FakePage} page
+   * @param {FakeFrame | null} parent
+   * @param {string} [url]
+   */
+  constructor(page, parent, url = "about:blank") {
+    this.page = page;
+    this.parent = parent;
+    this.currentUrl = url;
+    /** @type {unknown[]} */
+    this.gotos = [];
+    /** True when the frame is out-of-process: it has its own CDP target/session. */
+    this.oop = false;
+    /** @type {FakeCdp | null} */
+    this.cdp = null;
+  }
+
+  /** @returns {FakeFrame | null} */
+  parentFrame() {
+    return this.parent;
+  }
+
+  /** @returns {string} */
+  url() {
+    return this.currentUrl;
+  }
+
+  /**
+   * @param {string} url
+   * @param {Record<string, unknown>} [_options]
+   * @returns {Promise<unknown>}
+   */
+  async goto(url, _options) {
+    this.gotos.push(url);
+    this.currentUrl = url;
+    return null;
+  }
+
+  /** Mark the frame out-of-process (cross-site iframe): it gets its own CDP session. */
+  makeOutOfProcess() {
+    this.oop = true;
+  }
+}
+
 export class FakePage {
   constructor() {
     /** @type {Record<string, Handler[]>} */
@@ -14,6 +59,7 @@ export class FakePage {
     this.closed = false;
     /** @type {unknown[]} */
     this.gotos = [];
+    this.main = new FakeFrame(this, null, "about:blank");
     this.keyboard = {
       /** @param {string} _text @param {Record<string, unknown>} _options @returns {Promise<void>} */
       type: async (_text, _options) => {},
@@ -34,6 +80,25 @@ export class FakePage {
   /** @param {string} event @param {unknown} value @returns {void} */
   emit(event, value) {
     for (const handler of this.handlers[event] ?? []) handler(value);
+  }
+
+  /** @returns {FakeFrame} */
+  mainFrame() {
+    return this.main;
+  }
+
+  /**
+   * Attach a child frame (test helper): fires `frameattached` with the new frame.
+   *
+   * @param {string} [url]
+   * @param {boolean} [oop] True when the frame is out-of-process (own CDP target).
+   * @returns {FakeFrame}
+   */
+  attachFrame(url = "about:blank", oop = false) {
+    const frame = new FakeFrame(this, this.main, url);
+    if (oop) frame.makeOutOfProcess();
+    this.emit("frameattached", frame);
+    return frame;
   }
 
   /** @returns {string} */
@@ -159,9 +224,22 @@ export class FakeContext {
     this.closed = true;
   }
 
-  /** @param {FakePage} page @returns {Promise<FakeCdp>} */
-  async newCDPSession(page) {
-    const cdp = new FakeCdp(page);
+  /**
+   * @param {FakePage | FakeFrame} target Page target or (out-of-process) frame target.
+   * @returns {Promise<FakeCdp>}
+   */
+  async newCDPSession(target) {
+    if (target instanceof FakeFrame) {
+      // Mirrors Playwright: a same-process frame has no session of its own.
+      if (!target.oop) {
+        throw new Error(
+          "This frame does not have a separate CDP session, it is a part of the parent frame's session",
+        );
+      }
+      target.cdp ??= new FakeCdp(this.pageList[0] ?? new FakePage());
+      return target.cdp;
+    }
+    const cdp = new FakeCdp(target);
     this.cdpSessions.push(cdp);
     return cdp;
   }
@@ -298,7 +376,7 @@ export function fakeRoute(url, isMainFrame, outcome = {}) {
     request: () => ({
       url: () => url,
       isNavigationRequest: () => navigation,
-      frame: () => ({ parentFrame: () => (isMainFrame ? null : {}) }),
+      frame: () => ({ parentFrame: () => (isMainFrame ? null : {}), url: () => url }),
       method: () => "GET",
       resourceType: () => resourceType,
       headers: () => ({ accept: "*/*", ":authority": "ignored" }),

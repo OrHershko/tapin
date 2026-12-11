@@ -102,7 +102,7 @@ function rawRequest(request) {
   return {
     url: () => request.url,
     isNavigationRequest: () => request.resourceType === "document",
-    frame: () => ({ parentFrame: () => null }),
+    frame: () => ({ parentFrame: () => null, url: () => request.url }),
     method: () => request.method ?? "GET",
     resourceType: () => request.resourceType ?? "other",
     headers: () => headers,

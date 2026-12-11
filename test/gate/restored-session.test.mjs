@@ -29,6 +29,37 @@ const GATED_AGENT_ROUTES = Object.freeze([
   { name: "fetch", method: "POST", body: { url: "https://alpha.example.com/api" } },
 ]);
 
+/**
+ * @param {import("../../src/gate/index.mjs").GateHandle} gate
+ * @param {string} token
+ * @returns {Promise<Record<string, unknown>>}
+ */
+async function statusOf(gate, token) {
+  const result = await call(gate.port, token, "status");
+  assert.equal(result.status, 200);
+  return /** @type {Record<string, unknown>} */ (result.json());
+}
+
+/**
+ * @param {import("../../src/gate/index.mjs").GateHandle} gate
+ * @param {number} expectedStatus
+ * @returns {Promise<void>}
+ */
+async function assertAgentRoutes(gate, expectedStatus) {
+  for (const route of GATED_AGENT_ROUTES) {
+    const result = await call(gate.port, TOKENS.agentToken, route.name, {
+      method: route.method,
+      ...(route.body ? { body: route.body } : {}),
+    });
+    if (expectedStatus === 403) {
+      assert.equal(result.status, 403, `${route.name} must stay locked before Done`);
+      assert.deepEqual(result.json(), { error: "locked" }, route.name);
+    } else {
+      assert.notEqual(result.status, 403, `${route.name} must open after Done`);
+    }
+  }
+}
+
 test("a restored session never opens agent routes: only Done does", async (t) => {
   const scripted = createScriptedPage({ origin: "https://www.example.com" });
   const { gate, engine } = await startTestGate(t, { unsafe: true, page: scripted.page });
@@ -43,21 +74,18 @@ test("a restored session never opens agent routes: only Done does", async (t) =>
     "precondition: this vault restored at least one cookie",
   );
 
-  const before = /** @type {Record<string, unknown>} */ (
-    (await call(gate.port, TOKENS.agentToken, "status")).json()
-  );
+  const before = await statusOf(gate, TOKENS.agentToken);
   assert.equal(before.state, "unlocked");
-  assert.equal(before.loggedIn, true, "the restored session still reports loggedIn");
+  assert.equal(before.loggedIn, false, "the agent cannot see loggedIn before Done");
   assert.equal(before.agent, "locked", "restored cookies must not open the agent gate");
+  const beforePhone = await statusOf(gate, TOKENS.phoneToken);
+  assert.equal(
+    beforePhone.loggedIn,
+    true,
+    "the restored session still reports loggedIn to the phone",
+  );
 
-  for (const route of GATED_AGENT_ROUTES) {
-    const result = await call(gate.port, TOKENS.agentToken, route.name, {
-      method: route.method,
-      ...(route.body ? { body: route.body } : {}),
-    });
-    assert.equal(result.status, 403, `${route.name} must stay locked before Done`);
-    assert.deepEqual(result.json(), { error: "locked" }, route.name);
-  }
+  await assertAgentRoutes(gate, 403);
 
   const session = /** @type {import("../../src/gate/engine/fake.mjs").FakeSession} */ (
     engine.lastSession
@@ -72,18 +100,9 @@ test("a restored session never opens agent routes: only Done does", async (t) =>
   });
 
   await done(gate, TOKENS);
-  const after = /** @type {Record<string, unknown>} */ (
-    (await call(gate.port, TOKENS.agentToken, "status")).json()
-  );
+  const after = await statusOf(gate, TOKENS.agentToken);
   assert.equal(after.agent, "open", "Done opens the agent gate");
-
-  for (const route of GATED_AGENT_ROUTES) {
-    const result = await call(gate.port, TOKENS.agentToken, route.name, {
-      method: route.method,
-      ...(route.body ? { body: route.body } : {}),
-    });
-    assert.notEqual(result.status, 403, `${route.name} must open after Done`);
-  }
+  await assertAgentRoutes(gate, 200);
 
   const reqlog = await call(gate.port, TOKENS.agentToken, "reqlog");
   assert.deepEqual(reqlog.json(), [], "the pre-Done request was never recorded");
