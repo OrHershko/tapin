@@ -221,6 +221,11 @@ Mitigations:
   `403 {"error":"locked"}`. The decision is made in one function from the route row and the
   wire state.
   Evidence: code `src/gate/routes.mjs` `decideGate`; test `test/gate/routes.test.mjs` "EVERY route x state x role has the exact documented gate outcome".
+- While the agent gate is closed, `status` masks `host`, `title`, `taps` and `loggedIn` for the
+  agent role (a live tap count can reveal e.g. how many digits were entered on an on-screen
+  keypad); the phone role keeps the true values and the JSON shape is unchanged for both roles.
+  Evidence: code `src/gate/server.mjs` `handleStatus`; test `test/gate/status.test.mjs` "status hides page host and title from the agent until Done".
+  Evidence: code `src/gate/state.mjs` `statusPayload`; test `test/gate/status.test.mjs` "status masks taps and loggedIn for the agent while the agent gate is closed".
 - Phone-only routes are absent for the agent role: an agent call to `pair`, `done`, `unlock`,
   `unlock-vaultkey` or `login` is `404 {"error":"route"}`, never a phone action.
   Evidence: code `src/gate/routes.mjs` `roleAllows`; test `test/gate/routes.test.mjs` "unknown routes and the other role's routes are 404 route in every state".
@@ -293,10 +298,30 @@ Mitigations:
   and the stored fingerprint.
   Evidence: code `src/gate/engine/camoufox.mjs` `buildLaunchOptions`; test `test/gate/engine-adapters.test.mjs` "camoufox launches with the PAC prefs, blocked workers and the stored fingerprint".
 - Chromium has two guards: a Playwright route for the first request of every frame and all
-  subresources, and a CDP `Fetch` handler for redirect hops. The main frame id is read once at
-  startup; the paused handler never awaits another CDP command.
+  subresources, and a CDP `Fetch` handler (in `src/gate/engine/cdp.mjs`) for redirect hops on
+  the page target AND on every out-of-process iframe target. The main frame id is read once
+  at startup; the paused handler never awaits another CDP command.
   Evidence: code `src/gate/engine/chromium.mjs` `installRouteGuard`; test `test/gate/engine-adapters.test.mjs` "chromium route resolves names and blocks private answers".
   Evidence: code `src/gate/engine/cdp.mjs` `handlePaused`; test `test/gate/engine-adapters.test.mjs` "chromium CDP handler blocks redirect hops to private addresses".
+- Redirect-hop DESTINATIONS are re-checked on the navigation outcome, not only on the
+  request: Playwright calls a route handler only for the first url of a redirect chain (the
+  routing NOTE in playwright-core's Page typings), so the Camoufox engine re-evaluates the
+  FINAL url of every frame on `framenavigated` — main frame with the selected-sites
+  allowlist, child frame with the iframe rule — and navigates a violating frame back to the
+  last allowed page (`about:blank` for a child frame or a repeated violation, so the
+  recovery cannot loop). The route guard stays the first line; the handler never awaits a
+  Playwright command inside the event.
+  Evidence: code `src/gate/engine/camoufox.mjs` `installOutcomeGuard`; test `test/gate/engine-outcome-guard.test.mjs` "camoufox framenavigated outcome guard re-checks the FINAL url of every frame (redirect hops, F2)".
+  Evidence: code `src/gate/engine/camoufox.mjs` `installOutcomeGuard`; test `test/e2e/engine.e2e.mjs` "PASS redirect destinations re-checked on the navigation outcome (F2)".
+- Chromium out-of-process iframes run as separate CDP targets whose requests the page
+  session cannot see: the engine asks Playwright for each frame's own session
+  (`context.newCDPSession(frame)`, which throws for same-process frames that the page session
+  already covers) on `frameattached`/`framenavigated` and enables `Fetch` on it; every
+  `Document` in a child target is decided with the iframe rule, not the main-frame
+  allowlist. Wired and unit-tested; no Chromium binary exists in the review environment, so
+  the real-browser behaviour of this path is not separately verified.
+  Evidence: code `src/gate/engine/cdp.mjs` `installChildTargetGuard`; test `test/gate/engine-outcome-guard.test.mjs` "chromium CDP wiring: an out-of-process iframe target gets exactly one Fetch guard (F3)".
+  Evidence: code `src/gate/engine/cdp.mjs` `childKind`; test `test/gate/engine-outcome-guard.test.mjs` "chromium CDP child target: redirect hops in an OOPIF are decided with the iframe rule (F3)".
 - Chromium resolves each HTTP(S) host before allowing it, with a 3-second timeout and a 5-minute,
   500-entry cache. Unresolvable names return an empty set, which the guard treats as private.
   Evidence: code `src/gate/engine/chromium.mjs` `createResolver`; test `test/gate/engine-adapters.test.mjs` "chromium route resolves names and blocks private answers".
@@ -312,13 +337,25 @@ Mitigations:
 I4 is verified. Document navigations, main frame and iframe documents alike, are HTTPS-only to a
 public host; iframe documents are not restricted to the selected sites because SSO widgets live
 elsewhere, and subresources keep the weaker network rule (plain HTTP to a public host,
-`data:`/`blob:`). Evidence: code `src/gate/guard.mjs` `evaluateFrameDocument`,
-`evaluateNavigation`; test `test/gate/guard.test.mjs` "iframe documents: https to any public host
-is allowed, http is denied (I4 gap fix)" and the real-browser check
-`test/e2e/engine.e2e.mjs` (a blocked http iframe fired twice reaches the local server zero times).
+`data:`/`blob:`; see the guard tests: `test/gate/guard.test.mjs` "iframe documents: https to any
+public host is allowed, http is denied (I4 gap fix)" and the real-browser check
+`test/e2e/engine.e2e.mjs`, where a blocked http iframe fired twice reaches the local server zero
+times). The destination of every committed navigation is re-checked on the outcome, not only on
+the first request of a redirect chain: Camoufox re-evaluates the final url of every frame on
+`framenavigated`, and Chromium enables CDP `Fetch` on the page target and on every out-of-process
+iframe target (no Chromium binary was available, so that path is unit-tested but not
+browser-verified here).
+Evidence: code `src/gate/engine/camoufox.mjs` `installOutcomeGuard`; test `test/gate/engine-outcome-guard.test.mjs` "camoufox framenavigated outcome guard re-checks the FINAL url of every frame (redirect hops, F2)".
+Evidence: code `src/gate/engine/camoufox.mjs` `installOutcomeGuard`; test `test/e2e/engine.e2e.mjs` "PASS redirect destinations re-checked on the navigation outcome (F2)".
+Evidence: code `src/gate/engine/cdp.mjs` `installChildTargetGuard`; test `test/gate/engine-outcome-guard.test.mjs` "chromium CDP wiring: an out-of-process iframe target gets exactly one Fetch guard (F3)".
+Evidence: code `src/gate/engine/camoufox.mjs` `installOutcomeGuard`; test `test/gate/engine-outcome-guard.test.mjs` "camoufox framenavigated outcome guard re-checks the FINAL url of every frame (redirect hops, F2)".
 
 Residual risk:
 
+- The Chromium out-of-process-iframe hop guard is verified by unit tests only: the review
+  environment has no Chromium binary (`~/.cache/ms-playwright` absent), so no real-browser run
+  covered redirect hops inside a cross-site iframe in Chromium. The Camoufox outcome guard IS
+  covered by the real-browser e2e.
 - The Chromium guard checks a DNS answer and then lets the browser resolve again. A fast
   DNS-rebinding answer change between the check and the connection is not pinned. The PAC path
   is closer to the browser resolver but is not a connection pin either.
@@ -708,18 +745,18 @@ These are deliberate choices or accepted risks, not hidden failures.
 
 ## 16. Invariants I1-I10
 
-| Invariant | Section                                                                   | Evidence                                                                                                                                                                                                                 | Verdict  |
-| --------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
-| I1        | [§5](#5-pairing-link), [§6](#6-phone-session), [§13](#13-remote-exposure) | `src/ui/boot.mjs` `hostAllowed`, `src/ui/pairing.mjs` `reserve`, `src/ui/session.mjs` `sessionCookie`, `src/ui/security-headers.mjs` `SECURITY_HEADERS`; tests in `test/ui/pairing.test.mjs`, `test/ui/headers.test.mjs` | VERIFIED |
-| I2        | [§7](#7-roles-and-agent-locking)                                          | `src/gate/routes.mjs` `ROUTE_SPECS` / `decideGate`; `test/gate/routes.test.mjs` "EVERY route x state x role has the exact documented gate outcome"                                                                       | VERIFIED |
-| I3        | [§11](#11-capture-and-log-hygiene)                                        | `src/gate/credential-access.mjs` `createCredentialAccess`; `test/gate/credential-access.test.mjs` "reqlog keeps metadata only, filters by scope, honours n/grep and the 300 cap"                                         | VERIFIED |
-| I4        | [§8](#8-navigation-guard)                                                 | `src/gate/guard.mjs` `evaluateNavigation`, `evaluateFrameDocument`; `test/gate/guard.test.mjs` "iframe documents: https to any public host is allowed, http is denied (I4 gap fix)"                                      | VERIFIED |
-| I5        | [§9](#9-vault-crypto-and-lockout)                                         | `src/vault/crypto.mjs` `deriveKey`, `src/vault/lockout.mjs` `recordFailure`; `test/vault/crypto.test.mjs`, `test/vault/lockout.test.mjs`                                                                                 | VERIFIED |
-| I6        | [§9](#9-vault-crypto-and-lockout)                                         | `src/vault/profile.mjs` `mergeProfileState`; `test/vault/profile.test.mjs` "mergeProfileState: unselected sites byte-for-byte, selected replaced, foreign dropped"                                                       | VERIFIED |
-| I7        | [§12](#12-supervisor-lifecycle)                                           | `src/run/shutdown.mjs` `stopAll`, `src/run/supervisor.mjs` `runStack`; `test/run/supervisor-failures.test.mjs` "gate dies after ready -> code 1, reason names the child, run dir emptied"                                | VERIFIED |
-| I8        | [§10](#10-passkey-wrap)                                                   | `src/ui/passkey-routes.mjs` `handlePasskeyAdd`, `src/vault/totp.mjs` `verifyTotp`; `test/ui/passkey.test.mjs` "passkey-add: requires both factors, writes the frozen JSON shape and updates mode"                        | VERIFIED |
-| I9        | [§11](#11-capture-and-log-hygiene)                                        | `src/logger.mjs` `SECRET_KEY`, `src/logger.mjs` `redactText`; `test/logger.test.mjs`, `test/gate/security.test.mjs`                                                                                                      | VERIFIED |
-| I10       | [§6](#6-phone-session)                                                    | `src/ui/page/client/page.js` served by `src/ui/router.mjs` `serveAsset`; `test/ui-page/render.test.mjs` "every served asset parses: page.js with vm.Script, page.css sanity-checked"                                     | VERIFIED |
+| Invariant | Section                                                                   | Evidence                                                                                                                                                                                                                                                                                 | Verdict  |
+| --------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| I1        | [§5](#5-pairing-link), [§6](#6-phone-session), [§13](#13-remote-exposure) | `src/ui/boot.mjs` `hostAllowed`, `src/ui/pairing.mjs` `reserve`, `src/ui/session.mjs` `sessionCookie`, `src/ui/security-headers.mjs` `SECURITY_HEADERS`; tests in `test/ui/pairing.test.mjs`, `test/ui/headers.test.mjs`                                                                 | VERIFIED |
+| I2        | [§7](#7-roles-and-agent-locking)                                          | `src/gate/routes.mjs` `ROUTE_SPECS` / `decideGate`; `test/gate/routes.test.mjs` "EVERY route x state x role has the exact documented gate outcome"                                                                                                                                       | VERIFIED |
+| I3        | [§11](#11-capture-and-log-hygiene)                                        | `src/gate/credential-access.mjs` `createCredentialAccess`; `test/gate/credential-access.test.mjs` "reqlog keeps metadata only, filters by scope, honours n/grep and the 300 cap"                                                                                                         | VERIFIED |
+| I4        | [§8](#8-navigation-guard)                                                 | `src/gate/guard.mjs` `evaluateNavigation`, `evaluateFrameDocument`; `src/gate/engine/camoufox.mjs` `installOutcomeGuard`; `src/gate/engine/cdp.mjs` `installChildTargetGuard`; tests in `test/gate/engine-outcome-guard.test.mjs`, `test/gate/guard.test.mjs`, `test/e2e/engine.e2e.mjs` | VERIFIED |
+| I5        | [§9](#9-vault-crypto-and-lockout)                                         | `src/vault/crypto.mjs` `deriveKey`, `src/vault/lockout.mjs` `recordFailure`; `test/vault/crypto.test.mjs`, `test/vault/lockout.test.mjs`                                                                                                                                                 | VERIFIED |
+| I6        | [§9](#9-vault-crypto-and-lockout)                                         | `src/vault/profile.mjs` `mergeProfileState`; `test/vault/profile.test.mjs` "mergeProfileState: unselected sites byte-for-byte, selected replaced, foreign dropped"                                                                                                                       | VERIFIED |
+| I7        | [§12](#12-supervisor-lifecycle)                                           | `src/run/shutdown.mjs` `stopAll`, `src/run/supervisor.mjs` `runStack`; `test/run/supervisor-failures.test.mjs` "gate dies after ready -> code 1, reason names the child, run dir emptied"                                                                                                | VERIFIED |
+| I8        | [§10](#10-passkey-wrap)                                                   | `src/ui/passkey-routes.mjs` `handlePasskeyAdd`, `src/vault/totp.mjs` `verifyTotp`; `test/ui/passkey.test.mjs` "passkey-add: requires both factors, writes the frozen JSON shape and updates mode"                                                                                        | VERIFIED |
+| I9        | [§11](#11-capture-and-log-hygiene)                                        | `src/logger.mjs` `SECRET_KEY`, `src/logger.mjs` `redactText`; `test/logger.test.mjs`, `test/gate/security.test.mjs`                                                                                                                                                                      | VERIFIED |
+| I10       | [§6](#6-phone-session)                                                    | `src/ui/page/client/page.js` served by `src/ui/router.mjs` `serveAsset`; `test/ui-page/render.test.mjs` "every served asset parses: page.js with vm.Script, page.css sanity-checked"                                                                                                     | VERIFIED |
 
 Notes on the verdicts:
 
@@ -732,5 +769,9 @@ Notes on the verdicts:
 - I4 is verified for document navigations: the main frame is HTTPS-only and confined to the
   selected sites, and iframe documents are HTTPS-only to a public host (not confined to the
   selected sites, because SSO widgets live elsewhere). Subresources keep the weaker rule above.
+  Redirect-hop destinations are enforced on the navigation outcome: in Camoufox by the
+  `framenavigated` outcome guard (real-browser e2e verified) and in Chromium by `Fetch` on the page
+  and every out-of-process iframe target (unit-tested; no Chromium binary was available, so that
+  one path remains UNVERIFIED against a real browser).
 - I7 is verified. The old "delete the dev log at shutdown" clause has no analogue because no dev
   log exists; the in-memory request log is cleared at shutdown.
