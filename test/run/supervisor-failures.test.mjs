@@ -59,7 +59,9 @@ test("ready timeout error redacts the child's stderr tail (no long hex leaks)", 
   const noisy = "ab".repeat(24); // 48 hex chars on the fake gate's stderr
   const h = await makeHarness(t, {
     gateArgs: ["--silent", `--noisy-stderr=${noisy}`],
-    readyTimeoutMs: 1000,
+    // Generous budget: this test is about redaction, and the child's stderr chunk must have
+    // been read before the timeout fires (1000 ms races pipe delivery on a loaded Windows box).
+    readyTimeoutMs: 2000,
   });
   const res = await h.result;
   assert.equal(res.code, 1);
