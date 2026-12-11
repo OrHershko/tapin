@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -12,6 +12,9 @@ import { writeStackFile } from "../../src/run/stack-file.mjs";
 import { createFakeAgent } from "./fake-agent.mjs";
 
 const logger = createLogger({ level: "warn", sink: () => {} });
+
+/** In-process tests run under `node --test`, which is not a tapin process; trust the probe. */
+const PROBE_DEPS = { isTapinProcess: () => true };
 
 /**
  * @returns {Promise<string>}
@@ -84,7 +87,7 @@ test("initialize negotiates the protocol version and reports capabilities/server
   await agent.listen();
   t.after(() => agent.close());
   const { home } = await setupStack(agent);
-  const h = harness(createStackContext({ home, logger }));
+  const h = harness(createStackContext({ home, logger, probeDeps: PROBE_DEPS }));
   t.after(() => h.input.end());
 
   h.send({
@@ -121,7 +124,7 @@ test("ping, notifications/initialized, tools/list round trip", async (t) => {
   await agent.listen();
   t.after(() => agent.close());
   const { home } = await setupStack(agent);
-  const h = harness(createStackContext({ home, logger }));
+  const h = harness(createStackContext({ home, logger, probeDeps: PROBE_DEPS }));
   t.after(() => h.input.end());
 
   h.send({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -145,7 +148,7 @@ test("tools/call round trip: status while locked, NEEDS_HUMAN snapshot, text aft
   await agent.listen();
   t.after(() => agent.close());
   const { home } = await setupStack(agent);
-  const h = harness(createStackContext({ home, logger }));
+  const h = harness(createStackContext({ home, logger, probeDeps: PROBE_DEPS }));
   t.after(() => h.input.end());
 
   h.send({
@@ -188,7 +191,7 @@ test("tools/call argument validation -> -32602 with data.errors; unknown tool ->
   await agent.listen();
   t.after(() => agent.close());
   const { home } = await setupStack(agent);
-  const h = harness(createStackContext({ home, logger }));
+  const h = harness(createStackContext({ home, logger, probeDeps: PROBE_DEPS }));
   t.after(() => h.input.end());
 
   h.send({
@@ -234,7 +237,7 @@ test("protocol errors: malformed JSON -> -32700, unknown method -> -32601; stdin
   await agent.listen();
   t.after(() => agent.close());
   const { home } = await setupStack(agent);
-  const h = harness(createStackContext({ home, logger }));
+  const h = harness(createStackContext({ home, logger, probeDeps: PROBE_DEPS }));
 
   h.sendRaw("not json at all");
   h.send({ jsonrpc: "2.0", id: 9, method: "resources/list" });
@@ -256,22 +259,23 @@ test("createStackContext: NO_STACK without a stack file, fresh token read per re
   t.after(() => agent.close());
 
   const emptyHome = await tmpHome();
-  const ctx = createStackContext({ home: emptyHome, logger });
+  const ctx = createStackContext({ home: emptyHome, logger, probeDeps: PROBE_DEPS });
   await assert.rejects(
     () => ctx.getClient(),
     (err) => err instanceof TapinError && err.code === "NO_STACK",
   );
 
   const { home, tokenFile } = await setupStack(agent);
-  const ctx2 = createStackContext({ home, logger });
+  const ctx2 = createStackContext({ home, logger, probeDeps: PROBE_DEPS });
   const client = await ctx2.getClient();
   assert.equal((await client.status()).state, "locked");
 
-  // break the token file: the next request must fail (token is re-read, not cached)
+  // break the token file: the next getClient probes with the fresh value, gets 404 and
+  // treats the record as stale (the token is re-read, never cached)
   await writeFile(tokenFile, "ffffffffffffffffffffffffffffffffffffffff\n");
-  const client2 = await ctx2.getClient();
   await assert.rejects(
-    () => client2.status(),
-    (err) => err instanceof TapinError && err.code === "AGENT_NOT_FOUND",
+    () => ctx2.getClient(),
+    (err) => err instanceof TapinError && err.code === "NO_STACK",
   );
+  await assert.rejects(stat(path.join(home, "run", "stack.json")));
 });

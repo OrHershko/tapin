@@ -42,17 +42,30 @@ const RECORD = {
   startedAt: new Date(0).toISOString(),
 };
 
+/** Inject a verified tapin identity + status probe for unit tests that only exercise file I/O. */
+const LIVE_DEPS = {
+  isTapinProcess: () => true,
+  fetch: async () =>
+    new Response(JSON.stringify({ state: "locked", agent: "locked", doneCount: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }),
+};
+
 test("writeStackFile + readStackFile round trip with 0600 file in a 0700 run dir", async () => {
   const home = await tmpHome();
-  await writeStackFile(home, RECORD);
+  const tokenFile = path.join(home, "run", "agent.token");
+  const record = { ...RECORD, agentTokenFile: tokenFile };
+  await writeStackFile(home, record);
+  await writeFile(tokenFile, `${"ab".repeat(24)}\n`, { mode: 0o600 });
   const fileStat = await stat(stackFilePath(home));
   assert.equal(fileStat.mode & 0o777, 0o600);
   const dirStat = await stat(path.join(home, "run"));
   assert.equal(dirStat.mode & 0o777, 0o700);
-  assert.deepEqual(await readStackFile(home), RECORD);
+  assert.deepEqual(await readStackFile(home, undefined, LIVE_DEPS), record);
   const raw = await readFile(stackFilePath(home), "utf8");
   assert.equal(raw.includes('"token":'), false, "no token value may be stored");
-  assert.ok(raw.includes(RECORD.agentTokenFile));
+  assert.ok(raw.includes(record.agentTokenFile));
 });
 
 test("writeStackFile is atomic: no temp file is left behind", async () => {

@@ -50,7 +50,14 @@ test("happy path (mode none): READY once, files 0600, SIGTERM cleans everything,
     SECRETS.agentToken,
   );
   const stack = JSON.parse(await readFile(path.join(h.runDir, "stack.json"), "utf8"));
-  assert.deepEqual(Object.keys(stack).sort(), ["agentPort", "agentTokenFile", "pid", "startedAt"]);
+  assert.deepEqual(Object.keys(stack).sort(), [
+    "agentPort",
+    "agentTokenFile",
+    "instanceId",
+    "pid",
+    "startedAt",
+  ]);
+  assert.match(stack.instanceId, /^[0-9a-f]{32}$/);
   assert.equal(typeof stack.agentPort, "number");
   assert.ok(
     !JSON.stringify(stack).includes(SECRETS.agentToken),
@@ -205,19 +212,77 @@ test("stale stack files are replaced, not fatal", async (t) => {
   assert.ok(await dirEmpty(h.runDir));
 });
 
-test("live stack refusal: UsageError, nothing spawned, files untouched", async (t) => {
-  const { mkdtemp, mkdir } = await import("node:fs/promises");
+test("a live-but-unrelated pid + stranger port is stale: start proceeds and never probes", async (t) => {
+  const http = await import("node:http");
+  const { spawn } = await import("node:child_process");
+  const { mkdtemp, mkdir, writeFile: wf } = await import("node:fs/promises");
   const os = await import("node:os");
   const home = await mkdtemp(path.join(os.tmpdir(), "tapin-sup-"));
   const runDir = path.join(home, "run");
   await mkdir(runDir, { recursive: true });
+  /** @type {string[]} */
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push(req.url ?? "");
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"ok":1}');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const address = server.address();
+  assert.ok(address !== null && typeof address === "object");
+  const unrelated = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+    stdio: "ignore",
+  });
+  t.after(() => {
+    try {
+      unrelated.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  });
+  assert.ok(unrelated.pid !== undefined);
+  await writeStackFile(home, {
+    pid: unrelated.pid,
+    agentPort: address.port,
+    agentTokenFile: path.join(runDir, "agent.token"),
+    startedAt: "2000-01-01T00:00:00.000Z",
+  });
+  await wf(path.join(runDir, "agent.token"), "stale\n");
+  await wf(path.join(runDir, "pair_link.txt"), "stale\n");
+  const h = await makeHarness(t, { home, uiArgs: ["--pair-after=60"] });
+  await waitReady(h);
+  assert.deepEqual(requests, [], "the stranger port must see zero requests");
+  h.sup.signal("SIGTERM");
+  const res = await h.result;
+  assert.equal(res.code, 0);
+  assert.ok(await dirEmpty(h.runDir));
+});
+
+test("live stack refusal: UsageError, nothing spawned, files untouched", async (t) => {
+  const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const home = await mkdtemp(path.join(os.tmpdir(), "tapin-sup-"));
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  await writeFile(path.join(runDir, "agent.token"), "ab".repeat(24) + "\n", { mode: 0o600 });
   await writeStackFile(home, {
     pid: process.pid,
     agentPort: 9340,
     agentTokenFile: path.join(runDir, "agent.token"),
     startedAt: new Date().toISOString(),
   });
-  const h = await makeHarness(t, { home });
+  const h = await makeHarness(t, {
+    home,
+    probeDeps: {
+      isTapinProcess: () => true,
+      fetch: async () =>
+        new Response(JSON.stringify({ state: "locked", agent: "locked", doneCount: 0 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    },
+  });
   await assert.rejects(
     h.result,
     (err) =>

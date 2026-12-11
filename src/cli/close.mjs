@@ -26,8 +26,12 @@ export async function run(argv, options = {}) {
     io.stderr("usage: tapin close [--home dir] [--config file]\n");
     return EXIT.USAGE;
   }
-  const found = await requireStack(flags, { env, io, logger });
+  const found = await requireStack(flags, { env, io, logger, staleOk: true });
   if (!found) return EXIT.NO_STACK;
+  if (found.stale || found.context === null) {
+    io.stdout("nothing to close (removed a stale stack record)\n");
+    return EXIT.OK;
+  }
   const context = contextForHome(found.home, options, logger);
   try {
     const client = await context.getClient();

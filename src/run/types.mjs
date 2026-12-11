@@ -31,6 +31,7 @@
  * @property {string[]} [signals] Signals (default SIGINT/SIGTERM/SIGHUP + SIGBREAK win32).
  * @property {(sig: string, fn: () => void) => void} [onSignal] Signal on (default process.on).
  * @property {(sig: string, fn: () => void) => void} [offSignal] Signal off (default removeListener).
+ * @property {import("./stack-probe.mjs").ProbeDeps} [probeDeps] Stack liveness probe injection (tests).
  */
 
 /**
@@ -58,6 +59,7 @@
  * @property {Secrets | null} secrets Minted secrets (null before preflight).
  * @property {number} startedAt now() at run start (pair-window clock).
  * @property {string | null} pairLinkFile Pair-link file path while running.
+ * @property {string} instanceId Per-run random 16-byte hex id (stack.json identity).
  * @property {Map<string, () => void>} signalFns Registered signal handlers.
  */
 
@@ -86,6 +88,7 @@
  * @property {string} runDir
  * @property {string} vaultDir
  * @property {string} agentTokenFile
+ * @property {import("./stack-probe.mjs").ProbeDeps} probeDeps Liveness-probe injection.
  * @property {string[]} signals
  * @property {(sig: string, fn: () => void) => void} onSignal
  * @property {(sig: string, fn: () => void) => void} offSignal

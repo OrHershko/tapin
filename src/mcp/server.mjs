@@ -73,16 +73,25 @@ function defaultSleep(ms) {
  * @param {number} [options.timeoutMs]
  * @param {() => number} [options.now]
  * @param {(ms: number) => Promise<void>} [options.sleep]
+ * @param {import("../run/stack-probe.mjs").ProbeDeps} [options.probeDeps] Probe injection (tests).
  * @returns {ToolContext}
  */
-export function createStackContext({ home, logger, fetch: fetchImpl, timeoutMs, now, sleep }) {
+export function createStackContext({
+  home,
+  logger,
+  fetch: fetchImpl,
+  timeoutMs,
+  now,
+  sleep,
+  probeDeps,
+}) {
   const log = logger ?? createLogger({ level: "warn" });
   return {
     logger: log,
     now: now ?? Date.now,
     sleep: sleep ?? defaultSleep,
     getClient: async () => {
-      const stack = await readStackFile(home, log);
+      const stack = await readStackFile(home, log, probeDeps);
       if (!stack) {
         throw new TapinError(`no running stack (missing or stale ${stackFilePath(home)})`, {
           code: "NO_STACK",

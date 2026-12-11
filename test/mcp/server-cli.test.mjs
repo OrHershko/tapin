@@ -33,7 +33,7 @@ test("spawned `tapin mcp`: full initialize -> tools/list -> tools/call round tri
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());
-  const { home } = await makeStack(agent);
+  const { home } = await makeStack(t, agent);
   const handle = startServer(home);
   t.after(() => handle.end());
 
@@ -84,7 +84,7 @@ test("spawned `tapin mcp`: tools/call NEEDS_HUMAN while locked, image after done
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());
-  const { home } = await makeStack(agent);
+  const { home } = await makeStack(t, agent);
   const handle = startServer(home);
   t.after(() => handle.end());
 
@@ -117,7 +117,7 @@ test("spawned `tapin mcp`: malformed input -> -32700, unknown method -> -32601, 
   const agent = createFakeAgent();
   await agent.listen();
   t.after(() => agent.close());
-  const { home } = await makeStack(agent);
+  const { home } = await makeStack(t, agent);
   const handle = startServer(home);
 
   handle.write("this is not json\n");

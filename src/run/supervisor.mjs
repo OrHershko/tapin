@@ -124,6 +124,7 @@ function createState() {
     secrets: null,
     startedAt: 0,
     pairLinkFile: null,
+    instanceId: "",
     signalFns: new Map(),
   };
 }
@@ -144,6 +145,7 @@ function resolveCtx(config, siteIds, deps) {
     runDir,
     vaultDir: path.join(config.home, "vault"),
     agentTokenFile: path.join(runDir, "agent.token"),
+    probeDeps: deps.probeDeps ?? {},
     registry: deps.registry,
     onStop: () => Promise.resolve(),
     state: createState(),
@@ -160,7 +162,7 @@ function resolveCtx(config, siteIds, deps) {
  * @returns {Promise<{ secrets: Secrets, registry: Registry }>}
  */
 async function preflight(ctx) {
-  const live = await readStackFile(ctx.config.home, ctx.logger);
+  const live = await readStackFile(ctx.config.home, ctx.logger, ctx.probeDeps);
   if (live !== null) {
     throw new UsageError(
       `a live tapin stack already exists (pid ${live.pid}, ${stackFilePath(ctx.config.home)}); stop it first with: tapin close`,
@@ -172,6 +174,7 @@ async function preflight(ctx) {
   await chmod(ctx.vaultDir, 0o700);
   const secrets = mintSecrets(ctx.rng);
   assertSecrets(secrets);
+  ctx.state.instanceId = ctx.rng(16).toString("hex");
   const registry = ctx.registry ?? loadSitesDir(ctx.config.sitesDir);
   return { secrets, registry };
 }
@@ -240,13 +243,15 @@ async function bootStack(ctx, secrets, registry) {
     fragment: ctx.config.ui.pairFragment,
   });
   ctx.state.pairLinkFile = await writePairLinkFile(ctx.runDir, link);
+  // Write the token before stack.json: a reader that sees the record must be able to probe it.
+  await writeAgentToken(ctx.agentTokenFile, secrets.agentToken);
   await writeStackFile(ctx.config.home, {
     pid: process.pid,
     agentPort: ctx.state.gatePort,
     agentTokenFile: ctx.agentTokenFile,
     startedAt: new Date(ctx.now()).toISOString(),
+    instanceId: ctx.state.instanceId,
   });
-  await writeAgentToken(ctx.agentTokenFile, secrets.agentToken);
   ctx.print(`READY pair_link_file=${ctx.state.pairLinkFile}`);
   ctx.logger.info("stack ready", {
     pairLinkFile: ctx.state.pairLinkFile,

@@ -87,6 +87,7 @@ export function makeConfig(home, over = {}) {
  * @property {string} [uiMain] child entry override (a real UI test uses src/ui/main.mjs)
  * @property {(bin: string, args: string[]) => unknown} [execResult]
  * @property {import("../../src/run/tailscale.mjs").FetchLike} [fetch]
+ * @property {import("../../src/run/stack-probe.mjs").ProbeDeps} [probeDeps]
  * @property {string[]} [siteIds]
  */
 
@@ -249,6 +250,7 @@ function makeDeps(rec) {
     shutdownWaitMs: 1500,
     pairPollMs: 20,
     pairWindowMs: optsRef.pairWindowMs ?? 60000,
+    probeDeps: optsRef.probeDeps,
     signals: ["SIGINT", "SIGTERM", "SIGHUP"],
     onSignal: (sig) => rec.signals.push(sig),
     offSignal: () => {},
