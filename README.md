@@ -50,7 +50,7 @@ sequenceDiagram
 Requires Node.js >= 22. From a clone of this repository:
 
 ```sh
-git clone <repo-url> tapin
+git clone https://github.com/OrHershko/tapin tapin
 cd tapin
 npm ci
 npm link        # optional: puts `tapin` on your PATH

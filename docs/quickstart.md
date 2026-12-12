@@ -6,7 +6,7 @@ run against this repository (Node 24, Linux); see the task report for the exact 
 ## 1. Install
 
 ```sh
-git clone <repo-url> tapin && cd tapin
+git clone https://github.com/OrHershko/tapin tapin && cd tapin
 npm ci
 npm link        # optional, puts `tapin` on your PATH
 ```

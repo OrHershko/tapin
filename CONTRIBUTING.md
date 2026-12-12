@@ -3,7 +3,7 @@
 ## Dev setup
 
 ```sh
-git clone <repo-url> tapin && cd tapin
+git clone https://github.com/OrHershko/tapin tapin && cd tapin
 npm ci
 npm run check     # lint + format:check + typecheck + test — must be green at every commit
 ```
