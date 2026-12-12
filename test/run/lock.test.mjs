@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { spawn as realSpawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -202,6 +203,31 @@ test("F5: the reviewer interleave cannot let two starts acquire a stale lock", a
   assert.notEqual(innerFd, null, "the racing start acquired the lock");
   await releaseStackLock(runDir, innerFd);
   assert.equal(await exists(path.join(runDir, "stack.lock")), false);
+});
+
+test("F5: a lock rewritten in place (same inode, new content) is never removed by the loser", async (t) => {
+  const home = await tmpDir(t);
+  const runDir = path.join(home, "run");
+  await mkdir(runDir, { recursive: true });
+  const lock = path.join(runDir, "stack.lock");
+  await writeFile(lock, "999999999\n", { mode: 0o600 });
+  const fresh = `${JSON.stringify({ pid: process.pid })}\n`;
+
+  assert.throws(
+    () =>
+      acquireStackLock(runDir, {
+        isTapinProcess: (pid) => pid === process.pid,
+        beforeStaleRemove: () => {
+          // A racing start publishes its lock at the same path while the stale inode is still there
+          // (a freed inode is reused on tmpfs, so dev/ino can match the probed stale file).
+          writeFileSync(lock, fresh);
+        },
+      }),
+    (err) => err instanceof UsageError && /live tapin stack already exists/.test(err.message),
+    "the loser must not delete a lock that was replaced under it",
+  );
+  assert.equal(await readFile(lock, "utf8"), fresh, "the replacement lock survives");
+  await releaseStackLock(runDir, null);
 });
 
 test("F5: two starts racing on a stale lock -> exactly one wins", async (t) => {

@@ -75,6 +75,21 @@ function lstatOrNull(file) {
 }
 
 /**
+ * Read the raw lock text, bounded: the file holds one short line.
+ *
+ * @param {string} file
+ * @returns {string | null} null when unreadable or implausibly large
+ */
+function readLockText(file) {
+  try {
+    const raw = readFileSync(file, "utf8");
+    return raw.length > 4096 ? null : raw;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Publish the lock with its pid and start time already present: write a private temp file,
  * then hard-link it to `stack.lock` (link is atomic and fails with EEXIST). A plain
  * open+write leaves a window in which another process reads an empty lock and wrongly
@@ -216,14 +231,20 @@ function restoreMovedLock(file, aside, moved) {
  * Remove the lock only if it is still the inode we probed. The rename is atomic; a fresh lock
  * published by a racing start is put back instead of being deleted.
  *
+ * Identity is the inode AND the content: a freed inode is reused immediately by the next
+ * publisher on tmpfs (GitHub's runner /tmp), so dev/ino alone can match a *fresh* lock whose
+ * content is another process's record.
+ *
  * @param {string} file
  * @param {import("node:fs").Stats} probed
+ * @param {string | null} probedRaw Text probed in that inode before the stale check.
  * @param {import("./stack-probe.mjs").ProbeDeps} deps
  * @returns {boolean} True when the probed stale file was removed.
  */
-function removeProbedLock(file, probed, deps) {
+function removeProbedLock(file, probed, probedRaw, deps) {
   deps.beforeStaleRemove?.();
   if (!sameFile(lstatOrNull(file), probed)) return false;
+  if (probedRaw !== null && readLockText(file) !== probedRaw) return false;
   const aside = `${file}.${process.pid}.${(staleCounter += 1)}.stale`;
   try {
     renameSync(file, aside);
@@ -232,7 +253,7 @@ function removeProbedLock(file, probed, deps) {
     throw err;
   }
   const moved = lstatOrNull(aside);
-  if (!sameFile(moved, probed)) {
+  if (!sameFile(moved, probed) || (probedRaw !== null && readLockText(aside) !== probedRaw)) {
     // The path was replaced between the lstat and the rename: leave the real holder alone.
     restoreMovedLock(file, aside, moved);
     return false;
@@ -259,9 +280,10 @@ export function acquireStackLock(runDir, deps = {}) {
     }
     const probed = lstatOrNull(file);
     if (probed === null) continue;
+    const probedRaw = readLockText(file);
     const holder = probeStackLock(runDir, deps);
     if (holder.live) throw liveLockError(holder.pid ?? 0, runDir, holder.unknown);
-    if (!removeProbedLock(file, probed, deps)) continue;
+    if (!removeProbedLock(file, probed, probedRaw, deps)) continue;
   }
   const holder = probeStackLock(runDir, deps);
   throw liveLockError(holder.pid ?? 0, runDir, holder.unknown);

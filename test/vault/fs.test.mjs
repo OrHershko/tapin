@@ -86,7 +86,9 @@ test("a planted .tmp object is replaced, never followed; the outside target is u
     assert.equal(fs.readFileSync(file, "utf8"), "secret");
     assert.equal(fs.lstatSync(file).isSymbolicLink(), false, "the vault file became a symlink");
     assert.equal(fs.lstatSync(file).isFile(), true);
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    // Windows has no POSIX permission bits (Node maps only the read-only flag to
+    // 0o444/0o666), so the exact 0600 mode is asserted where the platform has it.
+    if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   } finally {
     rm(root);
   }
