@@ -27,6 +27,7 @@ import { evaluateFrameDocument, evaluateNavigation } from "../guard.mjs";
 import { buildPac, pacDataUrl } from "../pac.mjs";
 import { decideByKind, requestKind } from "./classify.mjs";
 import { qualifyLocale } from "./locale.mjs";
+import { wheelAt } from "./wheel.mjs";
 import {
   attachCapture,
   closeOpened,
@@ -321,7 +322,7 @@ function makeSession(opened, policy, fingerprint, logger) {
     click: (target, options = {}) => clickTarget(page, target, options),
     type: (text, options = {}) => typeInto(page, text, options),
     press: (key) => page.keyboard.press(key),
-    scroll: (dx, dy) => page.mouse.wheel(dx, dy),
+    scroll: (dx, dy, at) => wheelAt(page, dx, dy, at),
     currentUrl: () => page.url(),
     storageState: () => context.storageState(),
     cookies: () => context.cookies(),

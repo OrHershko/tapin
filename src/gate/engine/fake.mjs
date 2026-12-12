@@ -287,10 +287,10 @@ export class FakeSession {
     this.record("press", [key]);
   }
 
-  /** @param {number} dx @param {number} dy @returns {Promise<void>} */
-  async scroll(dx, dy) {
+  /** @param {number} dx @param {number} dy @param {{ x: number, y: number }} [at] @returns {Promise<void>} */
+  async scroll(dx, dy, at) {
     this.assertOpen("scroll");
-    this.record("scroll", [dx, dy]);
+    this.record("scroll", at ? [dx, dy, at] : [dx, dy]);
   }
 
   /** @returns {string} */

@@ -89,7 +89,7 @@
  * @property {(target: string, options?: ClickOptions) => Promise<void>} click Click by selector or text.
  * @property {(text: string, options?: TypeOptions) => Promise<void>} type Type text; never submits.
  * @property {(key: string) => Promise<void>} press Press one key.
- * @property {(dx: number, dy: number) => Promise<void>} scroll Scroll by pixels.
+ * @property {(dx: number, dy: number, at?: { x: number, y: number }) => Promise<void>} scroll Scroll by pixels; `at` is the pointer position (viewport px) the wheel turns under, so a nested scroller under the finger gets it.
  * @property {() => string} currentUrl Current page URL (may contain a query string).
  * @property {() => Promise<StorageState>} storageState Cookies and origin localStorage.
  * @property {() => Promise<Cookie[]>} cookies All context cookies.
@@ -197,6 +197,7 @@
 
 /**
  * @typedef {object} RawMouse
+ * @property {(x: number, y: number) => Promise<void>} move
  * @property {(dx: number, dy: number) => Promise<void>} wheel
  */
 

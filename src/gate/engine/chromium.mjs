@@ -28,6 +28,7 @@ import { GuardError } from "../../errors.mjs";
 
 import { installCdpGuard, installChildTargetGuard } from "./cdp.mjs";
 import { decideByKind, decideByKindWithAddresses, requestKind } from "./classify.mjs";
+import { wheelAt } from "./wheel.mjs";
 import {
   attachCapture,
   closeOpened,
@@ -248,7 +249,7 @@ function makeSession(opened, policy, resolve, logger) {
     click: (target, options = {}) => clickTarget(page, target, options),
     type: (text, options = {}) => typeInto(page, text, options),
     press: (key) => page.keyboard.press(key),
-    scroll: (dx, dy) => page.mouse.wheel(dx, dy),
+    scroll: (dx, dy, at) => wheelAt(page, dx, dy, at),
     currentUrl: () => page.url(),
     storageState: () => context.storageState(),
     cookies: () => context.cookies(),

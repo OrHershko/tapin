@@ -16,6 +16,8 @@ import { LockedError } from "../errors.mjs";
  * @typedef {object} FrameSource
  * @property {() => Promise<Buffer>} get Cached JPEG buffer.
  * @property {() => void} clear Drop the cached buffer (pair/shutdown).
+ * @property {() => void} invalidate The page changed (the phone tapped, scrolled, typed): the next
+ *   `get` takes a new screenshot, and one already in flight is not kept as the current frame.
  */
 
 /**
@@ -32,6 +34,7 @@ export function createFrameSource(options) {
   let at = 0;
   /** @type {Promise<Buffer> | null} */
   let inFlight = null;
+  let generation = 0;
 
   return {
     async get() {
@@ -39,11 +42,14 @@ export function createFrameSource(options) {
       if (!session) throw new LockedError("gate: no browser while locked");
       if (buffer && options.now() - at < reuseMs) return buffer;
       if (!inFlight) {
+        const started = generation;
         inFlight = Promise.resolve()
           .then(() => session.screenshot())
           .then((shot) => {
-            buffer = shot;
-            at = options.now();
+            if (started === generation) {
+              buffer = shot;
+              at = options.now();
+            }
             return shot;
           })
           .finally(() => {
@@ -56,6 +62,13 @@ export function createFrameSource(options) {
       buffer = null;
       at = 0;
       inFlight = null;
+      generation += 1;
+    },
+    invalidate() {
+      buffer = null;
+      at = 0;
+      inFlight = null;
+      generation += 1;
     },
   };
 }

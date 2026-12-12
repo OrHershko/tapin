@@ -23,6 +23,7 @@ import { fpHash } from "../vault/profile.mjs";
 import { applyConnectionLimits } from "./connection-limits.mjs";
 import { credentialHandlers } from "./credential-access.mjs";
 import { queryless } from "./engine/types.mjs";
+import { pointerFrom } from "./engine/wheel.mjs";
 import { evaluateNavigation } from "./guard.mjs";
 import { handleRequest } from "./http.mjs";
 import { pageTitle, probeInPage, tapAt } from "./page.mjs";
@@ -216,42 +217,59 @@ async function handleGoto(runtime, body) {
   await session.goto(url).catch((error) => {
     runtime.logger.debug("site navigation failed", { error: serializeError(error) });
   });
+  runtime.frames.invalidate();
+  return success();
+}
+
+/**
+ * Run one phone input against the page, then drop the cached frame: the picture the phone asks for
+ * next must show the result, not the screenshot taken before the input.
+ *
+ * @param {GateRuntime} runtime
+ * @param {(session: Session) => Promise<void>} action
+ * @returns {Promise<HandlerResult>}
+ */
+async function changesPage(runtime, action) {
+  try {
+    await action(sessionOf(runtime));
+  } finally {
+    runtime.frames.invalidate();
+  }
   return success();
 }
 
 /** @param {GateRuntime} runtime @param {Record<string, unknown>} body @returns {Promise<HandlerResult>} */
 async function handleTap(runtime, body) {
-  const session = sessionOf(runtime);
+  sessionOf(runtime); // a locked gate answers before the tap is counted
   runtime.state.taps += 1;
-  await tapAt(session, Number(body.x), Number(body.y));
-  return success();
+  return changesPage(runtime, (session) => tapAt(session, Number(body.x), Number(body.y)));
 }
 
 /** @param {GateRuntime} runtime @param {Record<string, unknown>} body @returns {Promise<HandlerResult>} */
 async function handleType(runtime, body) {
   const text = String(body.text ?? "").slice(0, 200);
-  const session = sessionOf(runtime);
-  if (text) await session.type(text, { delay: 15 });
-  if (body.enter) await session.press("Enter");
-  return success(); // never echo or log the text
+  // never echo or log the text
+  return changesPage(runtime, async (session) => {
+    if (text) await session.type(text, { delay: 15 });
+    if (body.enter) await session.press("Enter");
+  });
 }
 
 /** @param {GateRuntime} runtime @param {Record<string, unknown>} body @returns {Promise<HandlerResult>} */
 async function handleKey(runtime, body) {
-  await sessionOf(runtime).press(String(body.key ?? ""));
-  return success();
+  return changesPage(runtime, (session) => session.press(String(body.key ?? "")));
 }
 
 /** @param {GateRuntime} runtime @param {Record<string, unknown>} body @returns {Promise<HandlerResult>} */
 async function handleScroll(runtime, body) {
-  await sessionOf(runtime).scroll(0, Number(body.dy) || 0);
-  return success();
+  return changesPage(runtime, (session) =>
+    session.scroll(0, Number(body.dy) || 0, pointerFrom(body)),
+  );
 }
 
 /** @param {GateRuntime} runtime @returns {Promise<HandlerResult>} */
 async function handleBack(runtime) {
-  await sessionOf(runtime).back();
-  return success();
+  return changesPage(runtime, (session) => session.back());
 }
 
 /** @param {GateRuntime} runtime @param {Record<string, unknown>} body @returns {Promise<HandlerResult>} */
