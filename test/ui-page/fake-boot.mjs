@@ -63,7 +63,7 @@ function makeFetch(routes, calls) {
     calls.push({ path: clean, init });
     const route = Object.keys(routes).find((r) => clean === r || clean.startsWith(r + "/"));
     const value = route === undefined ? undefined : routes[route];
-    const body = typeof value === "function" ? value({ path: clean, init }) : value;
+    const body = await (typeof value === "function" ? value({ path: clean, init }) : value);
     if (body === undefined) return resp(404, { error: "route" });
     if (body instanceof Error) throw body;
     const status = /** @type {{ status?: number }} */ (body).status ?? 200;

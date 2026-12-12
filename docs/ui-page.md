@@ -46,14 +46,17 @@ One document, three views toggled by the client script:
   fallback with code + passphrase fields (`#gc`, `#gp`, `#gp2`), the submit button
   (`#gb`), passkey add/remove buttons (`#pka`, `#pkr`) and the `aria-live` message
   region `#gm`.
-- `#app` — streamed-browser view: site buttons + back/scroll/Tab/Enter/Backspace bar
-  (`.bar.top`), the `aria-live` status line `#st`, the frame `#wrap > img#f` with a tap
-  marker overlay `#dots`, the type row (`.in`) and the bottom bar with Show/Hide, Done,
-  manual-login and Lock (`data-act` buttons).
+- `#app` — streamed-browser view: one toolbar row (`.bar.top`, glyph over a visible label)
+  with the site buttons and back / up / down / Tab / Enter / Delete, the `aria-live`
+  status line `#st`, the frame `#wrap > img#f` with a tap marker overlay `#dots`, the type
+  row (`.in`: the text box with an eye inside it for show/hide, Send, Send + Enter) and the
+  bottom bar with Done, manual-login and Lock (`data-act` buttons). With the keyboard up
+  (`body.kb`) the toolbar stays (back and delete are what the keyboard needs); the status
+  line and the bottom bar go.
 - `#fin` — post-Done view ("Saved", back to browser / lock).
 
-Icons are same-document SVG `<symbol>`s (`i-face` scan-smiley, `i-check`, `i-caret` —
-Phosphor glyphs) referenced with `<use href="#i-…">`, so the CSP
+Icons are same-document SVG `<symbol>`s (`i-face` scan-smiley, `i-check`, `i-caret`, the
+toolbar keys `i-arrow-*`, `i-backspace`, `i-eye`, `i-eye-slash` — Phosphor glyphs, MIT) referenced with `<use href="#i-…">`, so the CSP
 needs no `img-src` exception for them.
 
 ## CSP and client-script rules
@@ -67,9 +70,18 @@ script additionally:
 
 - renders all dynamic text with `textContent` only (server data — host, title, site
   labels, error names — can never become markup; tested with XSS payloads);
-- never touches `el.style` (CSP blocks CSSOM writes) — the keyboard zoom uses
-  `wrap.scrollTop`, tap markers are SVG circles positioned by attributes, view changes
-  are classes (`body.kb`);
+- sets no inline style except one CSSOM property: `img#f.style.transform`, the drag offset
+  of the picture while a finger scrolls it (the page answers after a round trip plus a
+  screenshot, so the picture is dragged under the finger at once and put back when a frame
+  requested after the scroll has arrived). CSP `style-src` governs `style=` attributes and
+  `<style>` blocks, not CSSOM writes (the test DOM throws on any other property). The keyboard
+  zoom uses `wrap.scrollTop`, tap markers are SVG circles positioned by attributes, view
+  changes are classes (`body.kb`);
+- keeps focus in the text box on a mouse press on the picture (`mousedown` is default-
+  prevented), otherwise the keyboard layout drops between press and click and the click lands
+  on a different layout than the one aimed at;
+- sends at most one scroll at a time (the distance accumulates while the gate answers), with
+  the finger position as the scroll pointer, and lets a fast flick coast a screen at most;
 - reaches `fetch`/`setTimeout`/`setInterval`/`navigator`/`crypto`/`URL` through
   `document.defaultView`, which keeps the file lint-clean under the repo's Node-oriented
   ESLint config (`/* global document, location */` + `/// <reference lib="dom" />` for

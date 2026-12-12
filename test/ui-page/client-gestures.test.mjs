@@ -64,12 +64,12 @@ test("touch gestures: scroll on move, tap on touchend, throttle, out-of-bounds",
   img.dispatch("touchend", { type: "touchend", changedTouches: [{ clientX: 10, clientY: 20 }] });
   await b.settle();
   assert.equal(taps(), 1);
-  // immediate second tap is throttled (< 300 ms)
+  // an immediate second tap is the same gesture seen twice (touchend + click): dropped (< 120 ms)
   img.dispatch("click", { type: "click", clientX: 30, clientY: 40 });
   await b.settle();
   assert.equal(taps(), 1);
-  // after the throttle window, an out-of-bounds click still posts nothing
-  await new Promise((r) => setTimeout(r, 320));
+  // after the guard window, an out-of-bounds click still posts nothing
+  await new Promise((r) => setTimeout(r, 140));
   img.dispatch("click", { type: "click", clientX: 999, clientY: 999 });
   await b.settle();
   assert.equal(taps(), 1);

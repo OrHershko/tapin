@@ -124,7 +124,10 @@ for the four `unsafe` routes); the HTTP plumbing is `src/gate/http.mjs`.
 
 Role P, unlocked only. Response: `200 image/jpeg` with headers `x-vw: 430`, `x-vh: 860`. The frame
 source serves one screenshot at most once per 300 ms and never queues more than one in flight
-(`src/gate/frames.mjs` `createFrameSource`). Polling does not refresh the idle timer.
+(`src/gate/frames.mjs` `createFrameSource`). Any phone input that changes the page (`tap`, `type`,
+`key`, `scroll`, `back`, `goto`) invalidates the cached frame, and a screenshot that started before
+the input is not kept as the current one, so the picture asked for after an input shows its result.
+Polling does not refresh the idle timer.
 
 ```
 GET /<phoneToken>/frame   (while locked)  → 403 {"error":"locked"}
@@ -312,11 +315,14 @@ POST /<phoneToken>/key {"key":"Enter"}   → 200 {"ok":1}
 
 ### POST /scroll
 
-Role P, unlocked. Body `{"dy": <number>}` (vertical scroll; `dx` is fixed at 0). Response
-`200 {"ok":1}`.
+Role P, unlocked. Body `{"dy": <number>, "x"?: <number>, "y"?: <number>}` (vertical scroll; `dx` is
+fixed at 0). `x`/`y` is where the pointer is put (viewport pixels, clamped into 430 x 860, the centre
+when missing or not a number) before the wheel turns: the wheel scrolls what is under the pointer, so
+the finger position is the thing that scrolls (a feed, a dialog, a nested list). Response `200 {"ok":1}`.
 
 ```
-POST /<phoneToken>/scroll {"dy":120}   → 200 {"ok":1}
+POST /<phoneToken>/scroll {"dy":120}                  → 200 {"ok":1}   (pointer at the centre)
+POST /<phoneToken>/scroll {"dy":120,"x":210,"y":640}  → 200 {"ok":1}
 ```
 
 ### POST /back

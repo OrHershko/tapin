@@ -98,6 +98,9 @@
     for (const el of document.querySelectorAll("[data-i18n-alt]")) {
       el.setAttribute("alt", t(String(el.getAttribute("data-i18n-alt"))));
     }
+    for (const el of document.querySelectorAll("[data-i18n-label]")) {
+      el.setAttribute("aria-label", t(String(el.getAttribute("data-i18n-label"))));
+    }
   }
 
   const img = /** @type {HTMLImageElement} */ ($("f"));
@@ -118,6 +121,17 @@
   let lastT = 0;
   let tapY = 0.3;
   let sbKey = "";
+  // Scroll feedback. The page answers after a round trip plus a screenshot, so the picture is dragged
+  // under the finger at once (a transform, which the CSP does not restrict: it is CSSOM, not inline
+  // style) and put back when a frame taken AFTER the scroll has arrived.
+  let shift = 0; // displayed px the picture is ahead of the page
+  let dragging = false;
+  let coastUntil = 0;
+  let scrollsOut = 0; // scroll posts not answered yet
+  let lastScrollDone = 0;
+  let reqAt = 0; // when the frame now on screen was requested
+  let framing = false;
+  let framePending = false;
 
   // ---------- requests ----------
 
@@ -138,27 +152,60 @@
     } catch {
       return null; // network failure: the caller reports a generic error
     } finally {
-      W.setTimeout(tick1, 250);
+      burst();
     }
   }
 
-  /** Refresh the streamed frame (GET frame, viewport size in x-vw/x-vh headers). */
+  /** The page needs a moment to repaint after an input: look again soon, then again once it settled. */
+  function burst() {
+    for (const ms of [120, 380, 900]) W.setTimeout(tick1, ms);
+  }
+
+  /** Refresh the streamed frame (GET frame, viewport size in x-vw/x-vh headers). One at a time. */
   async function tick1() {
-    if (finished) return;
-    const r = await W.fetch("frame?t=" + Date.now()).catch(() => null);
-    if (!r || !r.ok) return;
-    const hd = r.headers;
-    if (!hd) return;
-    vw = Number(hd.get("x-vw")) || 430;
-    vh = Number(hd.get("x-vh")) || 860;
-    try {
-      const u = W.URL.createObjectURL(await r.blob());
-      const old = img.src;
-      img.src = u;
-      if (old && old.startsWith("blob:")) W.URL.revokeObjectURL(old);
-    } catch {
-      /* frame refresh must never break the page */
+    if (finished || dragging) return;
+    if (framing) {
+      framePending = true;
+      return;
     }
+    framing = true;
+    reqAt = Date.now();
+    try {
+      const r = await W.fetch("frame?t=" + Date.now()).catch(() => null);
+      if (!r || !r.ok) return;
+      const hd = r.headers;
+      if (!hd) return;
+      vw = Number(hd.get("x-vw")) || 430;
+      vh = Number(hd.get("x-vh")) || 860;
+      try {
+        const u = W.URL.createObjectURL(await r.blob());
+        const old = img.src;
+        img.src = u;
+        if (old && old.startsWith("blob:")) W.URL.revokeObjectURL(old);
+      } catch {
+        /* frame refresh must never break the page */
+      }
+    } finally {
+      framing = false;
+      if (framePending) {
+        framePending = false;
+        W.setTimeout(tick1, 60);
+      }
+    }
+  }
+
+  /**
+   * @param {number} px displayed px the picture is moved ahead of the page ("" when 0)
+   */
+  function setShift(px) {
+    shift = Math.round(Math.max(-400, Math.min(400, px)));
+    img.style.transform = shift ? "translateY(" + shift + "px)" : "";
+  }
+
+  /** A frame has loaded: drop the drag offset only if that frame was requested after the last scroll. */
+  function settleShift() {
+    if (dragging || scrollsOut > 0 || Date.now() < coastUntil || reqAt < lastScrollDone) return;
+    if (shift) setShift(0);
   }
 
   // ---------- keyboard-aware layout ----------
@@ -184,7 +231,10 @@
     document.body.classList.remove("kb");
     zoomFrame();
   });
-  img.addEventListener("load", zoomFrame);
+  img.addEventListener("load", () => {
+    settleShift();
+    zoomFrame();
+  });
   W.addEventListener("resize", zoomFrame);
   if (W.visualViewport) W.visualViewport.addEventListener("resize", zoomFrame);
 
@@ -231,7 +281,7 @@
    */
   async function tapAt(cx, cy) {
     const now = Date.now();
-    if (now - lastT < 300) return;
+    if (now - lastT < 120) return;
     lastT = now;
     const r = img.getBoundingClientRect();
     if (cy < r.top || cy > r.bottom || cx < r.left || cx > r.right) return;
@@ -267,6 +317,66 @@
   let lastY = 0;
   let pend = 0;
   let sct = 0;
+  /** @type {{ t: number, y: number }[]} */
+  let samples = [];
+
+  /**
+   * A client point on the picture as a position in the remote viewport, clamped into it.
+   *
+   * @param {number} cx
+   * @param {number} cy
+   * @returns {{ x: number, y: number }}
+   */
+  function remoteAt(cx, cy) {
+    const r = img.getBoundingClientRect();
+    const x = ((cx - r.left) / (r.width || 1)) * vw;
+    const y = ((cy - r.top) / (r.height || 1)) * vh;
+    return {
+      x: Math.round(Math.max(0, Math.min(vw - 1, x))),
+      y: Math.round(Math.max(0, Math.min(vh - 1, y))),
+    };
+  }
+
+  /**
+   * Scroll the remote page; the pointer goes under the finger first.
+   *
+   * @param {number} dy remote px, positive = down
+   * @param {{ x: number, y: number }} at
+   */
+  async function sendScroll(dy, at) {
+    scrollsOut += 1;
+    try {
+      await post("scroll", { dy: Math.round(dy), x: at.x, y: at.y });
+    } finally {
+      scrollsOut -= 1;
+      lastScrollDone = Date.now();
+    }
+  }
+
+  /**
+   * A flick keeps the page moving after the finger lifts: the release speed carries it a little
+   * further, in four decaying steps.
+   *
+   * @param {{ x: number, y: number }} at
+   */
+  function coast(at) {
+    const last = samples[samples.length - 1];
+    const first = samples.find((sm) => last && last.t - sm.t <= 100);
+    samples = [];
+    if (!last || !first || last.t === first.t || Date.now() - last.t > 80) return;
+    const v = (last.y - first.y) / (last.t - first.t); // displayed px/ms, positive = finger moving down
+    if (Math.abs(v) < 0.4) return;
+    const r = img.getBoundingClientRect();
+    const total = Math.max(-vh, Math.min(vh, ((-v * 200) / (r.height || 1)) * vh));
+    coastUntil = Date.now() + 700;
+    [0.4, 0.3, 0.2, 0.1].forEach((w, i) => {
+      W.setTimeout(() => {
+        const step = total * w;
+        setShift(shift - (step * r.height) / vh);
+        sendScroll(step, at);
+      }, i * 90);
+    });
+  }
 
   img.addEventListener(
     "touchstart",
@@ -276,6 +386,7 @@
       lastY = touch.clientY;
       moved = false;
       pend = 0;
+      samples = [];
     },
     { passive: true },
   );
@@ -286,20 +397,26 @@
       if (!ts) return;
       e.preventDefault();
       const touch = e.touches[0];
-      if (!moved && Math.hypot(touch.clientX - ts.x, touch.clientY - ts.y) > 10) moved = true;
-      if (moved) {
-        const r = img.getBoundingClientRect();
-        pend += ((lastY - touch.clientY) / r.height) * vh * 1.1;
-        lastY = touch.clientY;
-        const now = Date.now();
-        if (now - sct > 140 && Math.abs(pend) > 5) {
-          sct = now;
-          const d = pend;
-          pend = 0;
-          post("scroll", { dy: Math.round(d) });
-          lastT = now;
-          say(t("st.scrolling"));
-        }
+      if (!moved && Math.hypot(touch.clientX - ts.x, touch.clientY - ts.y) > 10) {
+        moved = true;
+        dragging = true;
+      }
+      if (!moved) return;
+      const r = img.getBoundingClientRect();
+      const d = touch.clientY - lastY; // finger down = the picture follows it down = page scrolls up
+      lastY = touch.clientY;
+      setShift(shift + d);
+      pend -= (d / (r.height || 1)) * vh;
+      const now = Date.now();
+      samples.push({ t: now, y: touch.clientY });
+      if (samples.length > 8) samples.shift();
+      if (now - sct > 140 && Math.abs(pend) > 5 && scrollsOut === 0) {
+        sct = now;
+        const dy = pend;
+        pend = 0;
+        sendScroll(dy, remoteAt(touch.clientX, touch.clientY));
+        lastT = now;
+        say(t("st.scrolling"));
       }
     },
     { passive: false },
@@ -314,8 +431,12 @@
       const was = moved;
       ts = null;
       if (was) {
-        if (Math.abs(pend) > 2) post("scroll", { dy: Math.round(pend) });
+        const at = remoteAt(touch.clientX, touch.clientY);
+        if (Math.abs(pend) > 1) sendScroll(pend, at);
         pend = 0;
+        dragging = false;
+        coast(at);
+        burst();
         return;
       }
       tapAt(touch.clientX, touch.clientY);
@@ -326,8 +447,13 @@
   img.addEventListener("touchcancel", () => {
     ts = null;
     moved = false;
+    dragging = false;
+    burst();
   });
 
+  // A mouse press on the picture would move focus off the text box: the keyboard layout would drop
+  // between press and click and the click would be mapped onto a different layout than the one aimed at.
+  img.addEventListener("mousedown", (e) => e.preventDefault());
   img.addEventListener("click", (e) => tapAt(e.clientX, e.clientY));
 
   // ---------- controls ----------
@@ -883,7 +1009,7 @@
 
   // ---------- wiring ----------
 
-  /** @type {Record<string, () => void>} */
+  /** @type {Record<string, (el?: Element) => void>} */
   const ACTS = {
     back: () => post("back", {}),
     up: () => sc(-420),
@@ -893,8 +1019,10 @@
     del: () => key("Backspace"),
     send: () => snd(false),
     sendEnter: () => snd(true),
-    showHide: () => {
-      tin.type = tin.type === "password" ? "text" : "password";
+    showHide: (el) => {
+      const show = tin.type === "password";
+      tin.type = show ? "text" : "password";
+      if (el) el.setAttribute("aria-pressed", String(show));
     },
     done: () => done(),
     manual: () => manual(),
@@ -904,7 +1032,7 @@
   for (const el of document.querySelectorAll("[data-act]")) {
     el.addEventListener("click", () => {
       const fn = ACTS[String(el.getAttribute("data-act"))];
-      if (fn) fn();
+      if (fn) fn(el);
     });
   }
   btn("cp").addEventListener("click", cp);

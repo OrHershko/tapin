@@ -60,8 +60,22 @@ export class FakeElement {
     this.listeners = {};
     /** @type {string[]} innerHTML writes, to prove the page never uses innerHTML */
     this.innerHTMLWrites = [];
-    /** frozen: any CSSOM write throws (CSP style-src 'self' forbids inline styles) */
-    this.style = Object.freeze({});
+    /**
+     * Inline styles are not used: a write to anything but `transform` throws. `transform` is the one
+     * CSSOM property the page sets (the scroll-drag offset of the streamed picture); CSP `style-src`
+     * restricts style attributes and <style> blocks, not CSSOM writes (proven in a real browser).
+     */
+    /** @type {{ transform?: string }} */
+    this.style = new Proxy(
+      {},
+      {
+        set(target, key, value) {
+          if (key !== "transform") throw new TypeError("inline style write: " + String(key));
+          /** @type {Record<string, unknown>} */ (target)[key] = value;
+          return true;
+        },
+      },
+    );
     this.value = "";
     this.checked = false;
     this.hidden = false;

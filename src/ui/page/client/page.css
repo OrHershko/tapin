@@ -374,7 +374,9 @@ body {
   z-index: 30;
 }
 
-.bar button {
+.bar button,
+.in button {
+  font: inherit;
   background: #2b3345;
   color: #e8ecf4;
   border: 0;
@@ -384,12 +386,104 @@ body {
   min-height: 44px;
 }
 
-.bar button.pri {
+.bar button:active,
+.in button:active {
+  background: #3d4964;
+}
+
+.bar button:focus-visible,
+.in button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.bar button.pri,
+.in button.pri {
   background: #3b82f6;
 }
 
 .bar button.ok {
   background: #16a34a;
+  flex: 1 1 auto;
+}
+
+.bar button.ok:active {
+  background: #12843b;
+}
+
+/* top toolbar: one row, glyph over a visible label, the owner's most used keys */
+
+.bar.top {
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-block: max(4px, env(safe-area-inset-top)) 4px;
+}
+
+#sb {
+  display: contents;
+}
+
+.bar.top #sb button,
+.bar.top .tb {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 2px;
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar.top #sb button {
+  flex: 0 1 auto;
+  max-width: 26%;
+  padding-inline: 8px;
+}
+
+.tb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.tb .ic {
+  width: 22px;
+  height: 22px;
+}
+
+.tb.g {
+  margin-inline-start: 6px;
+}
+
+.bar.bot {
+  flex-wrap: nowrap;
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+.bar.bot button {
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+/* narrow phones: glyphs only, the label stays for screen readers */
+
+@media (max-width: 359px) {
+  .tb span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tb.g {
+    margin-inline-start: 2px;
+  }
 }
 
 #st {
@@ -456,39 +550,86 @@ body {
   pointer-events: auto;
 }
 
-.in input {
+.pw {
   flex: 1;
   min-width: 0;
+  position: relative;
+  direction: ltr;
+}
+
+.in input {
+  width: 100%;
   min-height: 44px;
   border-radius: var(--r);
   border: 1px solid #2b3345;
   background: #0f1218;
   color: #e8ecf4;
   padding: 11px;
+  padding-inline-end: 46px;
+  text-overflow: ellipsis;
+  font: inherit;
   font-size: 16px;
   direction: ltr;
 }
 
-.in button {
-  background: #2b3345;
-  color: #e8ecf4;
-  border: 0;
-  border-radius: var(--r);
-  padding: 9px 11px;
-  font-size: 14px;
-  min-height: 44px;
+.in input:focus {
+  border-color: var(--link);
 }
 
-.in button.pri {
-  background: #3b82f6;
+/* show/hide the typed text: an eye inside the field, crossed out while the text is visible */
+
+.in button.eye {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 44px;
+  min-height: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  color: #93a0b8;
+}
+
+.in button.eye:active {
+  background: none;
+  color: #e8ecf4;
+}
+
+.eye .ic {
+  width: 22px;
+  height: 22px;
+}
+
+.eye .ic + .ic,
+.eye[aria-pressed="true"] .ic:first-child {
+  display: none;
+}
+
+.eye[aria-pressed="true"] .ic + .ic {
+  display: block;
 }
 
 /* keyboard up: drop the chrome and scroll the area around the tapped spot into view */
 
-body.kb .top,
 body.kb #st,
 body.kb .bot {
   display: none;
+}
+
+body.kb .bar.top .tb {
+  min-height: 44px;
+  flex-direction: row;
+}
+
+body.kb .tb span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 body.kb #wrap {
