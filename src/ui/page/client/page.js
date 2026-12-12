@@ -628,6 +628,17 @@
     }
   }
 
+  /**
+   * base64url -> bytes (the credential id is stored base64url in `passkey.enc`).
+   *
+   * @param {string} s
+   * @returns {Uint8Array<ArrayBuffer>}
+   */
+  const b64dUrl = (s) => {
+    const b64 = String(s).split("-").join("+").split("_").join("/");
+    return b64d(b64 + "===".slice((b64.length + 3) % 4));
+  };
+
   /** Unlock with the registered passkey (PRF -> passkey-unlock). */
   async function pkUnlock() {
     if (!pkMode) {
@@ -638,6 +649,13 @@
     btn("pk").disabled = true;
     try {
       const salt = b64d(pkMode.prfSalt);
+      // allowCredentials: only the ONE passkey enrolled for this rpId may answer. Without it every passkey the
+      // provider holds for this host is offered (an older enrollment for the same rpId included), and a stale
+      // pick unwraps nothing: a wrong PRF is a failed unlock, and three of those start a 15-minute lockout.
+      /** @type {PublicKeyCredentialDescriptor[]} */
+      const allowed = pkMode.credentialId
+        ? [{ type: /** @type {const} */ ("public-key"), id: b64dUrl(pkMode.credentialId) }]
+        : [];
       const get = /** @type {PublicKeyCredential | null} */ (
         await W.navigator.credentials.get({
           publicKey: {
@@ -645,6 +663,7 @@
             rpId: pkMode.rpId,
             timeout: 60000,
             userVerification: "required",
+            ...(allowed.length ? { allowCredentials: allowed } : {}),
             extensions: { prf: { eval: { first: salt } } },
           },
         })

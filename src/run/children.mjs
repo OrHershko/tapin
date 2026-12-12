@@ -240,7 +240,11 @@ export function spawnChild(ctx, name, mainPath, boot) {
       rec.readySettled = true;
       rec.rejectReady(childError(name, rec));
     } else {
-      ctx.onStop(`${name} exited code=${code} signal=${sig ?? "none"}`, 1);
+      // After ready, a child's stderr is the ONLY record of why it stopped (the gate/UI log their refusals
+      // there). Dropping it made a lockout-burned UI look like a bare "exited code=1".
+      const tail = redactText(rec.stderrTail.trim());
+      const why = tail === "" ? "" : `; stderr tail: ${tail.slice(-800)}`;
+      ctx.onStop(`${name} exited code=${code} signal=${sig ?? "none"}${why}`, 1);
     }
   });
   ctx.state.children.set(name, rec);
