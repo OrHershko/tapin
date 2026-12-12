@@ -65,7 +65,8 @@ export function createVaultSaver(options) {
           encryptVaultWithKey(merged, state.vaultKey, state.vaultSalt, PROFILE_SITE_TAG),
         );
         state.baseState = merged;
-        logger.info("vault saved", { cookies: merged.cookies.length });
+        // not named "cookies": the logger redacts any key containing "cookie", which hid this count (it is a number, not a value)
+        logger.info("vault saved", { saved: merged.cookies.length });
         return true;
       } catch {
         logger.warn("vault save failed"); // no detail: nothing from the state may reach the log
