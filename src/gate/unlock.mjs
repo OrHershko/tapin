@@ -363,7 +363,10 @@ export function createUnlocker(options) {
       session = await launchSession(options, plan);
       if (!session || !commit(options, plan, session, opened)) return false;
       committed = true;
-      await navigateLanding(
+      // Not awaited: the landing page goes over the real network and can take longer than the gate's
+      // 10 s socket idle timeout, which reset this very request (the UI then reported "refused" for an
+      // unlock that had succeeded). The unlock is already committed; navigateLanding catches its own errors.
+      void navigateLanding(
         session,
         plan.policy,
         logger,
