@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { qualifyLocale } from "../../src/gate/engine/camoufox.mjs";
+import { qualifyLocale } from "../../src/gate/engine/locale.mjs";
 
 // camoufox-js 0.14.0 reads a CLDR XML asynchronously in a module constructor; a bare two-letter locale
 // (the config default "en") goes through that selector and throws before the browser starts. These

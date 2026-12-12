@@ -22,6 +22,14 @@ export class FakeFrame {
     this.oop = false;
     /** @type {FakeCdp | null} */
     this.cdp = null;
+    this.detached = false; // scripted by a test: the frame left the page
+    /** @type {string | null} goto() rejects with this message when set. */
+    this.gotoError = null;
+  }
+
+  /** @returns {boolean} */
+  isDetached() {
+    return this.detached;
   }
 
   /** @returns {FakeFrame | null} */
@@ -41,6 +49,7 @@ export class FakeFrame {
    */
   async goto(url, _options) {
     this.gotos.push(url);
+    if (this.gotoError !== null) throw new Error(this.gotoError);
     this.currentUrl = url;
     return null;
   }

@@ -180,6 +180,7 @@
  * @property {() => string} [name]
  * @property {() => string} url Final URL of the frame's current document.
  * @property {(url: string, options?: Record<string, unknown>) => Promise<unknown>} [goto] Navigate this frame.
+ * @property {() => boolean} [isDetached] True once the frame has been removed from the page.
  */
 
 /**

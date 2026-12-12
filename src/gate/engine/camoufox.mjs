@@ -26,6 +26,7 @@ import { GuardError } from "../../errors.mjs";
 import { evaluateFrameDocument, evaluateNavigation } from "../guard.mjs";
 import { buildPac, pacDataUrl } from "../pac.mjs";
 import { decideByKind, requestKind } from "./classify.mjs";
+import { qualifyLocale } from "./locale.mjs";
 import {
   attachCapture,
   closeOpened,
@@ -94,29 +95,6 @@ function hostOs() {
   if (process.platform === "win32") return "windows";
   if (process.platform === "darwin") return "macos";
   return "linux";
-}
-
-/**
- * `camoufox-js` picks a locale's languages with a statistical selector whose CLDR XML is read
- * ASYNCHRONOUSLY in the module constructor. For a bare two-letter locale (`"en"`, the config
- * default) it takes that path, reads `root.territoryInfo` before the parse finished, and throws
- * `TypeError: Cannot read properties of undefined (reading 'territoryInfo')` — which failed every
- * unlock at browser launch (three of those burn a pairing as a lockout). A language-and-region
- * locale takes camoufox's other branch and never touches the selector, so qualify a bare language
- * with the region CLDR itself would pick (`en` -> `en-US`, `he` -> `he-IL`).
- *
- * @param {string} locale
- * @returns {string}
- */
-export function qualifyLocale(locale) {
-  if (!/^[a-z]{2}$/.test(locale)) return locale;
-  try {
-    const region = new Intl.Locale(locale).maximize().region;
-    if (region) return `${locale}-${region}`;
-  } catch {
-    // fall through: an unexpandable tag is better left alone than silently mangled
-  }
-  return locale;
 }
 
 /**
@@ -275,15 +253,32 @@ function installOutcomeGuard(page, policy, logger) {
     frame
       .goto?.(target, { waitUntil: "domcontentloaded", timeout: 10000 })
       ?.catch((error) => {
-        logger?.warn("outcome guard recovery failed; closing the page", {
-          error: String(error),
-        });
-        return page.close().catch(() => {});
+        // A child frame that is already detached (a widget iframe torn down while we recovered it) holds no
+        // document any more, so there is nothing left to stop: closing the MAIN page for it ended a real
+        // login the moment the site finished loading. The main frame, or a child that is still attached
+        // but cannot be recovered, still fails closed.
+        const gone = !isMain && frameIsDetached(frame);
+        logger?.warn(
+          gone
+            ? "outcome guard: child frame already detached; page kept"
+            : "outcome guard recovery failed; closing the page",
+          { error: String(error), url: queryless(url) },
+        );
+        return gone ? undefined : page.close().catch(() => {});
       })
       ?.finally(() => {
         recovering = false;
       });
   });
+}
+
+/** @param {RawFrame} frame @returns {boolean} True only when the engine says the frame is detached. */
+function frameIsDetached(frame) {
+  try {
+    return typeof frame.isDetached === "function" && frame.isDetached() === true;
+  } catch {
+    return false;
+  }
 }
 
 /** @param {RawPage} page @returns {string} The page's current url without its query, or "" when unavailable. */
