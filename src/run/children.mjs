@@ -223,6 +223,12 @@ export function spawnChild(ctx, name, mainPath, boot) {
   attachStdout(ctx, rec, child.stdout);
   child.stderr.on("data", (/** @type {Buffer} */ chunk) => {
     rec.stderrTail = (rec.stderrTail + chunk).slice(-4000);
+    // With TAPIN_LOG_LEVEL=debug the supervisor relays each child log line live (the child's own logger already
+    // redacted it); otherwise stderr is only visible as the tail attached to a stop reason.
+    for (const line of String(chunk).split("\n")) {
+      if (line.trim() !== "")
+        ctx.logger.debug("child log", { child: name, line: redactText(line) });
+    }
   });
   child.on("error", (/** @type {Error} */ err) => {
     rec.exited = { code: null, sig: null };

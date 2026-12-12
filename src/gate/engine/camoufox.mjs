@@ -33,6 +33,7 @@ import {
   clickTarget,
   goBack,
   logBlocked,
+  queryless,
   typeInto,
 } from "./types.mjs";
 
@@ -274,7 +275,7 @@ function installOutcomeGuard(page, policy, logger) {
     frame
       .goto?.(target, { waitUntil: "domcontentloaded", timeout: 10000 })
       ?.catch((error) => {
-        logger?.debug("outcome guard recovery failed; closing the page", {
+        logger?.warn("outcome guard recovery failed; closing the page", {
           error: String(error),
         });
         return page.close().catch(() => {});
@@ -283,6 +284,15 @@ function installOutcomeGuard(page, policy, logger) {
         recovering = false;
       });
   });
+}
+
+/** @param {RawPage} page @returns {string} The page's current url without its query, or "" when unavailable. */
+function safeUrl(page) {
+  try {
+    return queryless(page.url());
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -297,6 +307,12 @@ function makeSession(opened, policy, fingerprint, logger) {
   /** @type {Set<(request: import("./types.mjs").RequestInfo) => void>} */
   const listeners = new Set();
   attachCapture(page, listeners, logger);
+  // The session has exactly one page. If it ever closes (the site called window.close(), the guard
+  // closed it, the browser crashed) every route fails with "Target page ... has been closed" and the
+  // log was silent about why; say so at warn level, with the last URL it showed.
+  page.on("close", () => {
+    logger?.warn("main page closed", { lastUrl: safeUrl(page) });
+  });
   return {
     engine: "camoufox",
     fingerprint,

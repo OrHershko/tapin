@@ -253,7 +253,9 @@ export function queryNames(url) {
 
 /** @param {Logger | undefined} logger @param {string} reason @param {string} url @returns {void} */
 export function logBlocked(logger, reason, url) {
-  logger?.debug("browser request blocked", { reason, url: queryless(url) });
+  // warn, not debug: a blocked navigation is what the owner must be able to read when a login stops
+  // working, and the gate's default level is info (the debug line was invisible in the first real run).
+  logger?.warn("browser request blocked", { reason, url: queryless(url) });
 }
 
 /** @param {RawRequest} request @returns {boolean} */
