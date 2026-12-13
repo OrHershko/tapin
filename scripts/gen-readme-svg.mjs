@@ -162,13 +162,13 @@ function heroPhone(p) {
   <text x="826" y="306" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" fill="${p.on_accent}">Done</text>`;
 }
 
-/** The two labelled arrows between the hero cards. */
+/** The three arrows between the hero cards: one in, a labelled pair out and back. */
 function heroArrows(p) {
-  return `<path class="flow" d="M278 148 H 310" fill="none" stroke="${p.wire}" stroke-width="1.5" stroke-opacity="0.85" marker-end="url(#bw)"/>
-  <path class="flow" d="M572 124 H 664" fill="none" stroke="${p.accent}" stroke-width="1.5" stroke-opacity="0.85" marker-end="url(#ag)"/>
-  <text x="618" y="114" class="mono" font-size="10" text-anchor="middle" fill="${p.accent}">pair link</text>
-  <path class="flow-r" d="M664 258 H 578" fill="none" stroke="${p.wire}" stroke-width="1.4" stroke-opacity="0.75" marker-end="url(#bw)"/>
-  <text x="618" y="278" class="mono" font-size="10" text-anchor="middle" fill="${p.muted}">tap, type, Done</text>`;
+  return `<path class="flow" d="M280 192 H 312" fill="none" stroke="${p.wire}" stroke-width="1.5" stroke-opacity="0.85" marker-end="url(#bw)"/>
+  <path class="flow" d="M572 168 H 672" fill="none" stroke="${p.accent}" stroke-width="1.5" stroke-opacity="0.85" marker-end="url(#ag)"/>
+  <text x="622" y="158" class="mono" font-size="10" text-anchor="middle" fill="${p.accent}">pair link</text>
+  <path class="flow-r" d="M672 216 H 572" fill="none" stroke="${p.wire}" stroke-width="1.4" stroke-opacity="0.75" marker-end="url(#bw)"/>
+  <text x="622" y="232" class="mono" font-size="10" text-anchor="middle" fill="${p.muted}">tap, type, Done</text>`;
 }
 
 /** Shared <defs> for the hero: classes, gradients and arrowheads. */
@@ -250,20 +250,20 @@ function detail(p, x, y, lines) {
 
 /** The architecture middle column: gate, engine, vault, UI server. */
 function archCore(p) {
-  return `${box(p, { x: 268, y: 40, w: 248, h: 112, caption: "GATE", title: "127.0.0.1:9340", accent: true, sub: detail(p, 288, 114, ["browser session, state machine", "agent token, vault writes"]) })}
-  ${box(p, { x: 268, y: 168, w: 248, h: 112, caption: "UI SERVER", title: "127.0.0.1:9341", sub: detail(p, 288, 242, ["phone page, pairing, unlock", "phone token, fixed proxy list"]) })}
-  ${box(p, { x: 556, y: 40, w: 188, h: 112, caption: "ENGINE + GUARD", title: "camoufox or chromium", sub: detail(p, 576, 114, ["https and public hosts only", "main frame: chosen sites"]) })}
-  ${box(p, { x: 556, y: 168, w: 188, h: 112, caption: "VAULT, 0700", title: "AES-256-GCM", sub: detail(p, 576, 242, ["scrypt(passphrase)", "totp, passkey, lockout"]) })}`;
+  return `${box(p, { x: 268, y: 60, w: 248, h: 112, caption: "GATE", title: "127.0.0.1:9340", accent: true, sub: detail(p, 288, 134, ["browser session, state machine", "agent token, vault writes"]) })}
+  ${box(p, { x: 268, y: 188, w: 248, h: 112, caption: "UI SERVER", title: "127.0.0.1:9341", sub: detail(p, 288, 262, ["phone page, pairing, unlock", "phone token, fixed proxy list"]) })}
+  ${box(p, { x: 556, y: 60, w: 188, h: 112, caption: "ENGINE + GUARD", title: "camoufox or chromium", sub: detail(p, 576, 134, ["https and public hosts only", "main frame: chosen sites"]) })}
+  ${box(p, { x: 556, y: 188, w: 188, h: 112, caption: "VAULT, 0700", title: "AES-256-GCM", sub: detail(p, 576, 262, ["scrypt(passphrase)", "totp, passkey, lockout"]) })}`;
 }
 
 /** The architecture side columns: supervisor on the left, the three peers on the right. */
 function archSides(p) {
   const peer = (y, caption, title, accent) =>
     box(p, { x: 780, y, w: 196, h: 60, caption, title, accent, rx: 12 });
-  return `${box(p, { x: 24, y: 96, w: 200, h: 128, caption: "ONE COMMAND", title: "tapin start", sub: detail(p, 44, 172, ["supervisor, foreground", "run/stack.lock", "stops all on exit"]) })}
-  ${peer(40, "AGENT", "MCP client or HTTP")}
-  ${peer(118, "OWNER PHONE", "one-use pair link", true)}
-  ${peer(196, "OPTIONAL", "tailscale serve (https)")}`;
+  return `${box(p, { x: 24, y: 116, w: 200, h: 128, caption: "ONE COMMAND", title: "tapin start", sub: detail(p, 44, 192, ["supervisor, foreground", "run/stack.lock", "stops all on exit"]) })}
+  ${peer(60, "AGENT", "MCP client or HTTP")}
+  ${peer(138, "OWNER PHONE", "one-use pair link", true)}
+  ${peer(216, "OPTIONAL", "tailscale serve (https)")}`;
 }
 
 /** One arrow: a dashed path plus the marker that matches its colour. */
@@ -272,17 +272,26 @@ function arrow(p, d, colour, opacity, kind) {
   return `<path class="${kind}" d="${d}" fill="none" stroke="${colour}" stroke-width="1.4" stroke-opacity="${opacity}" marker-end="url(#${marker})"/>`;
 }
 
-/** The architecture arrows. */
+/**
+ * The architecture arrows.
+ *
+ * The ENGINE and VAULT cards sit in the column between the gate/UI and the peers, so a
+ * straight horizontal line from a peer would be drawn across them. Each peer route therefore
+ * leaves the right-hand corridor at a different x and travels in its own lane: the top lane
+ * (y=28) above the engine for the agent, the bottom lanes (y=336, y=356) below the vault for
+ * the phone and the optional tailscale child. Lane order is deliberate: the arrow whose lane
+ * is higher keeps the leftmost vertical, so no two routes cross.
+ */
 function archWires(p) {
-  return `${arrow(p, "M224 152 H 240 V 96 H 262", p.wire, "0.8", "flow")}
-  ${arrow(p, "M224 168 H 240 V 224 H 262", p.wire, "0.8", "flow")}
-  ${arrow(p, "M392 168 V 156", p.wire, "0.5", "opt")}
-  <text x="402" y="166" class="mono" font-size="8.5" fill="${p.faint}">proxy</text>
-  ${arrow(p, "M516 96 H 550", p.accent, "0.8", "flow")}
-  ${arrow(p, "M516 224 H 550", p.accent, "0.8", "flow")}
-  ${arrow(p, "M780 70 H 736 V 96 H 522", p.wire, "0.75", "flow")}
-  ${arrow(p, "M780 148 H 736 V 224 H 522", p.accent, "0.8", "flow")}
-  ${arrow(p, "M780 226 H 764 V 240 H 750", p.muted, "0.45", "opt")}`;
+  return `${arrow(p, "M224 148 H 246 V 116 H 264", p.wire, "0.8", "flow")}
+  ${arrow(p, "M224 212 H 238 V 244 H 264", p.wire, "0.8", "flow")}
+  ${arrow(p, "M392 187 V 176", p.wire, "0.5", "opt")}
+  <text x="402" y="186" class="mono" font-size="8.5" fill="${p.faint}">proxy</text>
+  ${arrow(p, "M516 116 H 552", p.accent, "0.8", "flow")}
+  ${arrow(p, "M516 244 H 552", p.accent, "0.8", "flow")}
+  ${arrow(p, "M780 90 H 776 V 28 H 392 V 56", p.wire, "0.75", "flow")}
+  ${arrow(p, "M780 168 H 750 V 336 H 404 V 304", p.accent, "0.8", "flow")}
+  ${arrow(p, "M780 246 H 766 V 356 H 370 V 304", p.muted, "0.45", "opt")}`;
 }
 
 /** Architecture <defs>: classes, gradient and arrowheads. */
@@ -318,11 +327,11 @@ function archDefs(p) {
  * @returns {string} SVG source
  */
 function arch(p) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 320" width="1000" height="320" role="img" aria-label="tapin architecture. tapin start runs a supervisor that spawns a gate on 127.0.0.1:9340 and a UI server on 127.0.0.1:9341. The gate owns the browser engine, the navigation guard and the vault writes. The UI server serves the phone page, runs pairing and the unlock gate, and proxies a fixed phone route list to the gate. An optional tailscale serve child maps the UI to https for the phone.">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" width="1000" height="400" role="img" aria-label="tapin architecture. tapin start runs a supervisor that spawns a gate on 127.0.0.1:9340 and a UI server on 127.0.0.1:9341. The gate owns the browser engine, the navigation guard and the vault writes. The UI server serves the phone page, runs pairing and the unlock gate, and proxies a fixed phone route list to the gate. An optional tailscale serve child maps the UI to https for the phone.">
   <title>tapin architecture</title>
   <desc>One supervisor command starts two children. The gate owns the browser session, the navigation guard and the vault. The UI server serves the phone page, runs pairing and the vault unlock gate, and proxies only the phone routes to the gate. Secrets travel to the children on stdin, never in argv or the environment. The optional tailscale serve child maps the UI to an https host the phone can reach.</desc>
   ${archDefs(p)}
-  <rect x="0.5" y="0.5" width="999" height="319" rx="18" fill="url(#bg2)" stroke="${p.line}" stroke-opacity="${p.line_op}"/>
+  <rect x="0.5" y="0.5" width="999" height="399" rx="18" fill="url(#bg2)" stroke="${p.line}" stroke-opacity="${p.line_op}"/>
   ${archSides(p)}
   ${archCore(p)}
   ${archWires(p)}
