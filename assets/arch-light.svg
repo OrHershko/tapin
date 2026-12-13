@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 320" width="1000" height="320" role="img" aria-label="tapin architecture. tapin start runs a supervisor that spawns a gate on 127.0.0.1:9340 and a UI server on 127.0.0.1:9341. The gate owns the browser engine, the navigation guard and the vault writes. The UI server serves the phone page, runs pairing and the unlock gate, and proxies a fixed phone route list to the gate. An optional tailscale serve child maps the UI to https for the phone.">
+  <title>tapin architecture</title>
+  <desc>One supervisor command starts two children. The gate owns the browser session, the navigation guard and the vault. The UI server serves the phone page, runs pairing and the vault unlock gate, and proxies only the phone routes to the gate. Secrets travel to the children on stdin, never in argv or the environment. The optional tailscale serve child maps the UI to an https host the phone can reach.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'DejaVu Sans', sans-serif; }
+      .mono { font-family: ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace; }
+      .flow { stroke-dasharray: 5 5; animation: f 1.6s linear infinite; }
+      .opt { stroke-dasharray: 3 5; animation: f 2.4s linear infinite; }
+      @keyframes f { from { stroke-dashoffset: 20; } to { stroke-dashoffset: 0; } }
+      @media (prefers-reduced-motion: reduce) { .flow, .opt { animation: none; } }
+    </style>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f5f7f9"/>
+    </linearGradient>
+    <marker id="mw" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0 L8 4 L0 8 z" fill="#0b7fb8"/>
+    </marker>
+    <marker id="mg" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0 L8 4 L0 8 z" fill="#0f9d76"/>
+    </marker>
+    <marker id="mm" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0 L8 4 L0 8 z" fill="#59636f"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="999" height="319" rx="18" fill="url(#bg2)" stroke="#0f172a" stroke-opacity="0.10"/>
+  <rect x="24" y="96" width="200" height="128" rx="13" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.10"/>
+  <text x="44" y="122" class="mono" font-size="10.5" letter-spacing="1.3" fill="#8d97a4">ONE COMMAND</text>
+  <text x="44" y="148" class="sans" font-size="15" font-weight="650" fill="#101827">tapin start</text>
+  <text x="44" y="172" class="mono" font-size="11.5" fill="#59636f">supervisor, foreground</text>
+  <text x="44" y="188" class="mono" font-size="11.5" fill="#59636f">run/stack.lock</text>
+  <text x="44" y="204" class="mono" font-size="11.5" fill="#59636f">stops all on exit</text>
+  <rect x="780" y="40" width="196" height="60" rx="12" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.10"/>
+  <text x="800" y="66" class="mono" font-size="10.5" letter-spacing="1.3" fill="#8d97a4">AGENT</text>
+  <text x="800" y="92" class="sans" font-size="14" font-weight="650" fill="#101827">MCP client or HTTP</text>
+  
+  <rect x="780" y="118" width="196" height="60" rx="12" fill="#ffffff" stroke="rgba(15,157,118,0.42)"/>
+  <text x="800" y="144" class="mono" font-size="10.5" letter-spacing="1.3" fill="#0f9d76">OWNER PHONE</text>
+  <text x="800" y="170" class="sans" font-size="14" font-weight="650" fill="#101827">one-use pair link</text>
+  
+  <rect x="780" y="196" width="196" height="60" rx="12" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.10"/>
+  <text x="800" y="222" class="mono" font-size="10.5" letter-spacing="1.3" fill="#8d97a4">OPTIONAL</text>
+  <text x="800" y="248" class="sans" font-size="14" font-weight="650" fill="#101827">tailscale serve (https)</text>
+  
+  <rect x="268" y="40" width="248" height="112" rx="13" fill="#ffffff" stroke="rgba(15,157,118,0.42)"/>
+  <text x="288" y="66" class="mono" font-size="10.5" letter-spacing="1.3" fill="#0f9d76">GATE</text>
+  <text x="288" y="92" class="sans" font-size="15" font-weight="650" fill="#101827">127.0.0.1:9340</text>
+  <text x="288" y="114" class="mono" font-size="11.5" fill="#59636f">browser session, state machine</text>
+  <text x="288" y="130" class="mono" font-size="11.5" fill="#59636f">agent token, vault writes</text>
+  <rect x="268" y="168" width="248" height="112" rx="13" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.10"/>
+  <text x="288" y="194" class="mono" font-size="10.5" letter-spacing="1.3" fill="#8d97a4">UI SERVER</text>
+  <text x="288" y="220" class="sans" font-size="15" font-weight="650" fill="#101827">127.0.0.1:9341</text>
+  <text x="288" y="242" class="mono" font-size="11.5" fill="#59636f">phone page, pairing, unlock</text>
+  <text x="288" y="258" class="mono" font-size="11.5" fill="#59636f">phone token, fixed proxy list</text>
+  <rect x="556" y="40" width="188" height="112" rx="13" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.10"/>
+  <text x="576" y="66" class="mono" font-size="10.5" letter-spacing="1.3" fill="#8d97a4">ENGINE + GUARD</text>
+  <text x="576" y="92" class="sans" font-size="15" font-weight="650" fill="#101827">camoufox or chromium</text>
+  <text x="576" y="114" class="mono" font-size="11.5" fill="#59636f">https and public hosts only</text>
+  <text x="576" y="130" class="mono" font-size="11.5" fill="#59636f">main frame: chosen sites</text>
+  <rect x="556" y="168" width="188" height="112" rx="13" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.10"/>
+  <text x="576" y="194" class="mono" font-size="10.5" letter-spacing="1.3" fill="#8d97a4">VAULT, 0700</text>
+  <text x="576" y="220" class="sans" font-size="15" font-weight="650" fill="#101827">AES-256-GCM</text>
+  <text x="576" y="242" class="mono" font-size="11.5" fill="#59636f">scrypt(passphrase)</text>
+  <text x="576" y="258" class="mono" font-size="11.5" fill="#59636f">totp, passkey, lockout</text>
+  <path class="flow" d="M224 152 H 240 V 96 H 262" fill="none" stroke="#0b7fb8" stroke-width="1.4" stroke-opacity="0.8" marker-end="url(#mw)"/>
+  <path class="flow" d="M224 168 H 240 V 224 H 262" fill="none" stroke="#0b7fb8" stroke-width="1.4" stroke-opacity="0.8" marker-end="url(#mw)"/>
+  <path class="opt" d="M392 168 V 156" fill="none" stroke="#0b7fb8" stroke-width="1.4" stroke-opacity="0.5" marker-end="url(#mm)"/>
+  <text x="402" y="166" class="mono" font-size="8.5" fill="#8d97a4">proxy</text>
+  <path class="flow" d="M516 96 H 550" fill="none" stroke="#0f9d76" stroke-width="1.4" stroke-opacity="0.8" marker-end="url(#mg)"/>
+  <path class="flow" d="M516 224 H 550" fill="none" stroke="#0f9d76" stroke-width="1.4" stroke-opacity="0.8" marker-end="url(#mg)"/>
+  <path class="flow" d="M780 70 H 736 V 96 H 522" fill="none" stroke="#0b7fb8" stroke-width="1.4" stroke-opacity="0.75" marker-end="url(#mw)"/>
+  <path class="flow" d="M780 148 H 736 V 224 H 522" fill="none" stroke="#0f9d76" stroke-width="1.4" stroke-opacity="0.8" marker-end="url(#mg)"/>
+  <path class="opt" d="M780 226 H 764 V 240 H 750" fill="none" stroke="#59636f" stroke-width="1.4" stroke-opacity="0.45" marker-end="url(#mm)"/>
+</svg>

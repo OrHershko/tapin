@@ -1,53 +1,62 @@
+<div align="center">
+
+<br />
+
 # tapin
 
-A human gate for authenticated agent browser sessions.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/mark-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/mark-light.svg" />
+  <img src="assets/mark-dark.svg" width="76" height="76" alt="tapin" />
+</picture>
 
-`tapin` is for one person on their own machine whose AI agent keeps hitting login, 2FA or
-CAPTCHA walls. The agent drives a browser; when only you can do the next step, you open a
-short-lived link on your phone, unlock an encrypted session vault, do that one step in the
-streamed browser, press Done, and the agent continues in the same session.
+**A human gate for authenticated agent browser sessions.**
 
-It is not a scraper, a stealth tool, a CAPTCHA solver, a proxy rotator, a multi-tenant service, and it does not bypass detection.
+**[Quick start](docs/quickstart.md)** &nbsp;·&nbsp; **[Architecture](docs/architecture.md)** &nbsp;·&nbsp; **[Security](docs/threat-model.md)** &nbsp;·&nbsp; **[MCP](docs/mcp.md)**
 
-The default browser engine is Camoufox, which keeps a stable device identity per profile
-across runs. Passkey unlock is tested only with 1Password passkeys in iOS Safari; TOTP +
-passphrase always works.
+<br />
 
-## How it works
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg" />
+  <img src="assets/hero-dark.svg" width="900" alt="tapin flow: an agent calls a local gate, the gate hands a one-use pair link to the owner's phone, the owner unlocks the vault and does the login step in the streamed page, presses Done, and the agent continues in the same session" />
+</picture>
 
-1. The agent drives the browser through the gate (MCP tools or the HTTP API). When it hits a
-   step only you may do, its tools return `NEEDS_HUMAN: ...` instead of failing.
-2. You open the pairing link on your phone. The link lives in `<home>/run/pair_link.txt` (only
-   its path is printed, on the `READY pair_link_file=<path>` line); it is one-use by default
-   and expires after 15 minutes.
-3. You unlock the encrypted session vault with a passkey or with TOTP + passphrase.
-4. You do that one step in the streamed browser on the phone and press Done.
-5. The agent continues in the same session. The session is stored encrypted in the vault, so
-   later runs need no site login — but every window needs your unlock.
+</div>
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant A as Agent
-    participant G as Gate (127.0.0.1)
-    participant U as UI server
-    participant P as Owner phone
-    A->>G: drive the browser (MCP tools)
-    G-->>A: 403 {"error":"locked"}
-    A-->>P: surface NEEDS_HUMAN text
-    P->>U: open pair link ?k=... (once, 15 min window)
-    U-->>P: phone page + session cookie
-    P->>U: POST /unlock (passkey or TOTP + passphrase)
-    P->>U: do the step (tap, type, scroll, goto)
-    P->>U: POST /done
-    U->>G: proxy done (vault saved encrypted)
-    A->>G: continue in the same session
-    G-->>A: 200 page data
-```
+<br />
 
-## Install
+> Agents are good at the ten steps after a login and useless at the login itself. Ask one to fetch
+> a page behind 2FA and it either fails honestly or, worse, tries to look like a person. Handing
+> the model a password is the wrong answer to that problem.
+>
+> **tapin makes the human a tool call.** The agent drives the browser. When it reaches a step that
+> only you can do, the call returns `NEEDS_HUMAN: ...` instead of failing, you do that one step on
+> your phone, press **Done**, and the agent continues in the same session.
 
-Requires Node.js >= 22. From a clone of this repository:
+<br />
+
+## The flow
+
+1. An agent drives the browser through the gate, over MCP tools or the local HTTP API.
+2. On a login, 2FA or CAPTCHA wall, its tools return `NEEDS_HUMAN: ...` and stop.
+3. You open a one-use pairing link on your phone and unlock the encrypted vault.
+4. You do that one step in the streamed page, then press **Done**.
+5. The session is saved encrypted and the agent continues. Every window needs a fresh unlock.
+
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/arch-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/arch-light.svg" />
+  <img src="assets/arch-dark.svg" width="900" alt="tapin architecture: tapin start spawns a gate on 127.0.0.1:9340 and a UI server on 127.0.0.1:9341; the gate owns the browser engine, the navigation guard and the vault; the UI server serves the phone page and proxies a fixed phone route list to the gate" />
+</picture>
+<br /><br />
+</div>
+
+## Quick start
+
+Requires Node.js 22 or newer. From a clone of this repository:
 
 ```sh
 git clone https://github.com/OrHershko/tapin tapin
@@ -56,38 +65,71 @@ npm ci
 npm link        # optional: puts `tapin` on your PATH
 ```
 
-Without `npm link`, run the CLI as `node src/cli/index.mjs <command>`. The default engine's
-browser (Camoufox) is downloaded on first launch if missing; when `camoufox-js` is installed,
-pre-fetch it with `npx camoufox-js fetch`.
-
-`camoufox-js` is an **optional** dependency: its transitive `better-sqlite3` package would
-otherwise run a source build under `npm ci`, and that build needs Visual Studio Build Tools on
-Windows. `playwright-core` (the Chromium engine) is a normal dependency and is always
-installed.
-
-- Plain `npm ci` installs both engines on Linux, macOS and Windows. `better-sqlite3` ships
-  prebuilt binaries; the lockfile records its `"gypfile": false` metadata explicitly because
-  npm otherwise synthesises `node-gyp rebuild` for `npm ci` and fails on Windows without MSVC.
-- If the optional package is skipped (e.g. `npm ci --omit=optional`, a regenerated lockfile,
-  or an unsupported platform), the Chromium engine still works. Use
-  `npm ci --ignore-scripts` (installs every package without running dependency lifecycle
-  scripts) or `npm install`, or run with `--engine chromium`.
-- `--ignore-scripts` means no `preinstall`/`install`/`postinstall`/`prepare` scripts run at
-  all; nothing in this dependency tree needs one at runtime, but it is a global switch.
-
-## Quick start
+Then start a stack against one of the bundled sites:
 
 ```sh
-tapin start --site example   # prints READY pair_link_file=<path>, then runs until stopped
-tapin status                 # prints the stack status JSON
-tapin close                  # stops the whole stack
+tapin start --site github
 ```
 
-Open the link from `pair_link.txt` in a browser (on this machine by default; from a phone via
-Tailscale — see [Remote access](docs/remote-access.md)). On first run you enroll (TOTP secret
-into your authenticator + a passphrase), then unlock, do the step, press Done.
+It prints exactly one line and runs in the foreground until stopped:
 
-Register the MCP server so your agent can use it (see [docs/mcp.md](docs/mcp.md)):
+```text
+READY pair_link_file=/home/you/.local/state/tapin/run/pair_link.txt
+```
+
+The pairing link itself is only inside that file (mode 0600). It is never printed, never logged,
+one use only, and it expires after 15 minutes. Open it on the phone (via [Tailscale](docs/remote-access.md)
+or another tunnel), enroll TOTP plus a passphrase on first run, unlock, do the step, press **Done**.
+
+```sh
+tapin status                              # status JSON of the running stack, no secrets
+tapin wait --event done --timeout 600     # block until you press Done
+tapin sites                               # the site registry: id, label, login host
+tapin config                              # effective config with security warnings
+tapin close                               # stop gate and UI, clean the run dir
+```
+
+Real output while the stack sits locked, before anyone pairs:
+
+```json
+{
+  "state": "locked",
+  "agent": "locked",
+  "host": "",
+  "loggedIn": false,
+  "taps": 0,
+  "vault": false,
+  "sites": []
+}
+```
+
+Exit codes are part of the contract: `0` ok, `1` failure, `2` usage or config, `3` timeout on
+`wait`, `4` no running stack. Every key, flag and environment variable is in
+[configuration](docs/configuration.md).
+
+## The phone page
+
+Two states, one page. Nothing to install on the phone: it is a normal browser tab with six
+toolbar buttons, the streamed page, a text field, **Done**, **Manual login** and **Lock now**.
+
+<div align="center">
+<img src="assets/phone-locked.png" width="300" alt="Locked state: the unlock gate asks for the authenticator code and the vault passphrase, or a passkey" />
+&nbsp;&nbsp;
+<img src="assets/phone-unlocked.png" width="300" alt="Unlocked state: the streamed GitHub page with the toolbar, the status line, the text field, Send, Done, Manual login and Lock now" />
+<br />
+<sub>Left: the unlock gate. Right: the streamed session, after unlock. Both captured from the real page at 480 px.</sub>
+</div>
+
+<br />
+
+Until you press **Done**, every agent route except `status` and `close` answers
+`403 {"error":"locked"}`. **Manual login** re-locks the agent while you work. **Lock now** ends
+the window immediately. Unlock is a hard 30-minute stop, and the stack shuts itself down when
+nobody pairs within 15 minutes or nothing happens for 15 minutes.
+
+## What the agent gets
+
+Register the MCP server and the model sees plain tools, not a browser API:
 
 ```json
 {
@@ -100,60 +142,122 @@ Register the MCP server so your agent can use it (see [docs/mcp.md](docs/mcp.md)
 }
 ```
 
+| tool                        | what it returns                                                 |
+| :-------------------------- | :-------------------------------------------------------------- |
+| `tapin_status`              | state, current host and title, whether the agent may act        |
+| `tapin_snapshot`            | a JPEG of the page, for the model to look at                    |
+| `tapin_text`                | the current URL with the query stripped, plus page text         |
+| `tapin_navigate`            | goes to a URL the site policy allows, or `400 host not allowed` |
+| `tapin_click`, `tapin_type` | input, only when `agent.input` is on                            |
+| `tapin_wait_for_human`      | blocks until you press **Done**                                 |
+| `tapin_close`               | stops the whole stack                                           |
+
+When the gate is locked, the tools answer `NEEDS_HUMAN: ...` as text. A well-behaved agent
+stops and asks you instead of inventing a workaround. Full wire contract:
+[api.md](docs/api.md), tool list: [mcp.md](docs/mcp.md).
+
 ## Security model
 
-- Two roles, two tokens: the agent token reaches only the gate on `127.0.0.1:9340`; the phone
-  token reaches the UI server, which proxies only the phone routes. See
-  [docs/threat-model.md](docs/threat-model.md#7-roles-and-agent-locking).
-- Until you press Done, every agent route except `status` and `close` answers
-  `403 {"error":"locked"}`. See [docs/gate.md](docs/gate.md).
-- The pairing link is one-use by default and valid 15 minutes; the UI checks the `Host` header
-  against an allow-list, POSTs require the exact `Origin` + JSON, and the session cookie is
-  `HttpOnly; Secure; SameSite=Strict`. See
-  [docs/threat-model.md](docs/threat-model.md#5-pairing-link).
-- The vault is AES-256-GCM under a scrypt-derived key; unlock needs TOTP + passphrase or a
-  passkey, three wrong attempts start a persistent lockout, and the unlock window is a hard
-  30-minute stop. See [docs/threat-model.md](docs/threat-model.md#9-vault-crypto-and-lockout).
-- The browser guard allows only public HTTPS hosts — no loopback, LAN, IP literals or tunnel
-  hosts — and the main frame only to the selected sites' hosts plus their SSO hosts. See
-  [docs/engines.md](docs/engines.md#navigation-guard).
-- No telemetry, no accounts. The only network calls are to the sites you open, plus the
-  one-time Camoufox browser download on first launch when it is missing. Logs never contain
-  tokens, cookies, passphrases or the pairing key. See
-  [docs/threat-model.md](docs/threat-model.md#11-capture-and-log-hygiene).
+- **Two roles, two tokens.** The agent token reaches only the gate on `127.0.0.1:9340`; the
+  phone token reaches the UI server, which proxies a fixed phone route list. The gate compares
+  both tokens in constant time, in one pass, before any route work. See
+  [threat model](docs/threat-model.md#7-roles-and-agent-locking).
+- **Locked means locked.** Until **Done**, every agent route except `status` and `close` is
+  `403`. See [the gate](docs/gate.md).
+- **The pairing link is a key, not a link.** One use by default, valid 15 minutes, 0600 on disk,
+  never logged. The UI checks the `Host` header against an allow list, POSTs require the exact
+  `Origin` plus JSON, and the session cookie is `HttpOnly; Secure; SameSite=Strict`.
+- **The vault is encrypted at rest.** AES-256-GCM under a scrypt-derived key, unlock with TOTP
+  plus passphrase or a passkey (the 32-byte key wrapped under the authenticator's PRF output).
+  Three wrong attempts start a persistent lockout. See
+  [vault crypto and lockout](docs/threat-model.md#9-vault-crypto-and-lockout).
 
-## Configuration
+Passkey unlock is tested only with 1Password passkeys in iOS Safari; TOTP + passphrase always works.
 
-All keys, defaults, env vars and flags: [docs/configuration.md](docs/configuration.md). The
-config file is `<home>/config.json` by default; precedence is defaults < file < `TAPIN_*` env
-< CLI flags.
+- **The browser cannot wander.** The navigation guard allows public HTTPS hosts only (no
+  loopback, no LAN, no IP literals, no tunnel hosts), and the main frame only to the selected
+  sites plus their SSO hosts. Popups are closed, service workers blocked. See
+  [navigation guard](docs/engines.md#navigation-guard).
+- **No telemetry, no account, no relay.** The only network calls are to the sites you open, plus
+  the one-time Camoufox download on first launch. Logs never contain tokens, cookies,
+  passphrases or the pairing key. See
+  [capture and log hygiene](docs/threat-model.md#11-capture-and-log-hygiene).
 
-## Remote access
+`tapin start --unsafe-credential-access` unlocks the cookie, storage, request-log and replay
+routes for a single site. It is off by default because it hands the agent the session itself,
+which is the thing the human gate exists to avoid. Every run prints the warning when it is on.
 
-Localhost only by default. To use a phone, use Tailscale Serve (`remote.mode:
-"tailscale-serve"`) or point your own tunnel at `http://127.0.0.1:<ui.port>`:
-[docs/remote-access.md](docs/remote-access.md).
+## Under the hood
+
+|                      |                                                       |
+| :------------------- | ----------------------------------------------------: |
+| Source               |                     88 modules, 17.5k lines in `src/` |
+| Tests                | 97 files, 21.1k lines, 749 passing with `node --test` |
+| Documents            |                       14 pages, 3.2k lines in `docs/` |
+| Runtime dependencies |        `playwright-core`, plus optional `camoufox-js` |
+| Processes            |            supervisor, gate on `:9340`, UI on `:9341` |
+
+Three processes, one command. `tapin start` validates the config, takes `run/stack.lock`, mints
+the tokens, spawns the gate and then the UI with their secrets in a one-line JSON boot message on
+stdin, optionally starts `tailscale serve`, and stops everything when either child exits. The
+browser is addressed through an engine interface (`camoufox`, `chromium`, `fake`), so gate code
+never names a browser. The navigation guard is installed before the first request, as a PAC for
+Camoufox and as a Playwright route plus CDP for Chromium.
+
+Read [architecture](docs/architecture.md) for the process map, [supervisor](docs/supervisor.md)
+for the lifecycle, and [ui-server](docs/ui-server.md) and [ui-page](docs/ui-page.md) for the phone
+side.
+
+<details>
+<summary><b>Build, test, and the docs suite</b></summary>
+
+<br />
+
+```sh
+npm ci
+npm run check     # eslint, prettier --check, tsc --noEmit, node --test
+npm test          # the 749 tests alone
+node scripts/gen-route-table.mjs    # regenerate the route table in docs/gate.md
+node scripts/gen-config-docs.mjs    # regenerate the config table in docs/configuration.md
+node scripts/gen-readme-svg.mjs     # regenerate the README diagrams in assets/
+```
+
+The docs are tested, not just written: route headings must match `src/gate/routes.mjs`, config
+keys must match the schema, and every relative link and `#anchor` must resolve under GitHub's
+slug rules. `test/docs/forbidden-words.test.mjs` also fails the build on marketing words this
+project refuses to use.
+
+</details>
+
+<br />
+
+## What it is not
+
+It is not a scraper, a stealth tool, a CAPTCHA solver, a proxy rotator, a multi-tenant service, and it does not bypass detection.
+
+- The default engine keeps a stable device identity per profile, so repeated visits look like the
+  same machine. It does not try to look like a person who is not there.
+- Not multi-user. One owner, one vault, one stack per home directory, bound to loopback.
+- Not a way around a wall for someone who is not you. If a site forbids automation, tapin does not
+  change that; it only lets the human do the human part.
+- Not finished. v0.1 (0.1.0-dev), self-hosted, unpublished. The kept HTTP routes follow the wire
+  contract in [api.md](docs/api.md); everything else may still move.
 
 ## Requirements
 
-- Node.js >= 22 (`engines` in `package.json`).
-- Linux, macOS and Windows: the CI suite (`.github/workflows/ci.yml`) runs `npm ci` and
-  `npm run check` on ubuntu-latest, windows-latest and macos-latest with Node 22 and 24. Other
-  platforms are not yet tested.
-- A browser for the engine: Camoufox (default) or Playwright Chromium (`--engine chromium`).
-- The default Camoufox engine is the optional `camoufox-js` package. Plain `npm ci` installs
-  it, using `better-sqlite3`'s shipped prebuilt binary; no compiler is needed. If an install
-  skips optional dependencies, the Chromium engine still works and engine creation for
-  Camoufox fails with a `ConfigError` that names `camoufox-js` and suggests `--engine
-chromium`; it never crashes with a bare module-not-found stack trace.
+- Node.js 22 or newer.
+- Linux, macOS and Windows: CI runs `npm ci` and `npm run check` on ubuntu-latest,
+  windows-latest and macos-latest with Node 22 and 24. Other platforms are untested.
+- An engine: Camoufox (default, optional dependency) or Playwright Chromium with
+  `--engine chromium`. Plain `npm ci` installs both; `npm ci --omit=optional` still works with
+  Chromium.
 
-## Status
+## Support
 
-`tapin` is at v0.1 (`0.1.0-dev`): single user, self-hosted, not yet published to any registry.
-The kept HTTP routes and their JSON shapes follow the wire contract in
-[docs/api.md](docs/api.md), so clients written against earlier tapin versions keep working; see
-also [docs/gate.md](docs/gate.md).
+If tapin saved you from pasting a password into a prompt, or if your agent now stops where it
+should instead of guessing, a star is the cheapest way to say so. Bug reports with
+`tapin status` output are worth more than stars.
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Apache-2.0, see [LICENSE](LICENSE).
