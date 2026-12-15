@@ -38,11 +38,44 @@
 
 ## The flow
 
+<img align="right" width="260" src="assets/demo.gif" alt="Recording of a real run on an iPhone: the unlock screen, Face ID, the streamed X login page, the email and the emailed code typed on the phone, the signed-in timeline, then the Saved screen saying the agent continues on its own" />
+
 1. An agent drives the browser through the gate, over MCP tools or the local HTTP API.
 2. On a login, 2FA or CAPTCHA wall, its tools return `NEEDS_HUMAN: ...` and stop.
 3. You open a one-use pairing link on your phone and unlock the encrypted vault.
 4. You do that one step in the streamed page, then press **Done**.
-5. The session is saved encrypted and the agent continues. Every window needs a fresh unlock.
+5. The session is saved encrypted and the agent continues on its own for up to 30 minutes.
+
+**You log in once.** The first run is a real login, 2FA included, as in the recording. After
+that the session lives encrypted in the vault, so every later run is one Face ID (or a code and
+your passphrase) and **Done**: no password and no 2FA until the site itself ends the session.
+
+**What it is for:** the agent tasks that stop at "please sign in" today.
+
+- reading a statement, an invoice or a dashboard that sits behind 2FA
+- working in your own X or GitHub account without handing over the password
+- any page behind a CAPTCHA or an emailed code, which you solve yourself
+
+<sub>The recording is a real run on an iPhone, cut and sped up. Face ID unlocks the vault, the
+owner signs in to X in the streamed page with the code X sent by email, presses <b>Done</b>, and
+the page says the agent continues on its own. The address bar, the email address and the
+timeline are blurred.</sub>
+
+<br clear="right" />
+
+## Why not just...
+
+| instead of tapin                           | what goes wrong                                                                 |
+| :----------------------------------------- | :------------------------------------------------------------------------------ |
+| pasting the password into the prompt       | the model, its logs and its provider now hold it, and 2FA still stops the agent |
+| pointing the agent at your browser profile | the agent can use every account you are signed in to, any time, unwatched       |
+| a hosted browser with a live view          | a third party runs the browser and holds your signed-in session                 |
+| letting the agent ask for the code in chat | one-time codes end up in a chat log, and the agent still needs your password    |
+
+With tapin the credentials stay with you: you type them on your phone, the agent is locked while
+you do, and what it gets afterwards is a signed-in browser for at most 30 minutes, which it
+cannot steer off the sites you chose. It never receives the cookies themselves (unless you start
+with `--unsafe-credential-access`, see [Security model](#security-model)).
 
 <div align="center">
 <br />
@@ -78,8 +111,17 @@ READY pair_link_file=/home/you/.local/state/tapin/run/pair_link.txt
 ```
 
 The pairing link itself is only inside that file (mode 0600). It is never printed, never logged,
-one use only, and it expires after 15 minutes. Open it on the phone (via [Tailscale](docs/remote-access.md)
-or another tunnel), enroll TOTP plus a passphrase on first run, unlock, do the step, press **Done**.
+one use only, and it expires after 15 minutes. Open it on the phone, enroll TOTP plus a
+passphrase on first run (add a passkey afterwards for Face ID), unlock, do the step, press
+**Done**.
+
+The phone has to reach this machine over HTTPS. With Tailscale on both devices,
+`tapin start --site github --remote tailscale-serve` sets that up and tears it down with the
+stack; [remote access](docs/remote-access.md) also covers Cloudflare Tunnel.
+
+Two sites ship with the repository, `github` and `example`. Any other site is one JSON file: the
+hosts it runs on, the hosts that share its cookies, and its SSO hosts. Write it as described in
+[sites](docs/sites.md), keep it in a folder of your own and point `TAPIN_SITES_DIR` at it.
 
 ```sh
 tapin status                              # status JSON of the running stack, no secrets
@@ -109,15 +151,17 @@ Exit codes are part of the contract: `0` ok, `1` failure, `2` usage or config, `
 
 ## The phone page
 
-Two states, one page. Nothing to install on the phone: it is a normal browser tab with six
+Three screens, one page. Nothing to install on the phone: it is a normal browser tab with six
 toolbar buttons, the streamed page, a text field, **Done**, **Manual login** and **Lock now**.
 
 <div align="center">
-<img src="assets/phone-locked.png" width="300" alt="Locked state: the unlock gate asks for the authenticator code and the vault passphrase, or a passkey" />
-&nbsp;&nbsp;
-<img src="assets/phone-unlocked.png" width="300" alt="Unlocked state: the streamed GitHub page with the toolbar, the status line, the text field, Send, Done, Manual login and Lock now" />
+<img src="assets/phone-locked.png" width="250" alt="Unlock screen: choose the sites, then Unlock with passkey, or Use code and passphrase" />
+&nbsp;
+<img src="assets/phone-unlocked.png" width="250" alt="Streamed session: the GitHub page with the toolbar, the status line, the text field, Send, Done, Manual login and Lock now" />
+&nbsp;
+<img src="assets/phone-saved.png" width="250" alt="After Done: Saved, the agent continues on its own until the window ends, with Back to browser and Lock now" />
 <br />
-<sub>Left: the unlock gate. Right: the streamed session, after unlock. Both captured from the real page at 480 px.</sub>
+<sub>Unlock, the streamed session, and the screen after <b>Done</b>. Captured from the real page at 480 px.</sub>
 </div>
 
 <br />
@@ -148,7 +192,7 @@ Register the MCP server and the model sees plain tools, not a browser API:
 | `tapin_snapshot`            | a JPEG of the page, for the model to look at                    |
 | `tapin_text`                | the current URL with the query stripped, plus page text         |
 | `tapin_navigate`            | goes to a URL the site policy allows, or `400 host not allowed` |
-| `tapin_click`, `tapin_type` | input, only when `agent.input` is on                            |
+| `tapin_click`, `tapin_type` | input into the page; on by default, off with `agent.input`      |
 | `tapin_wait_for_human`      | blocks until you press **Done**                                 |
 | `tapin_close`               | stops the whole stack                                           |
 
@@ -172,7 +216,7 @@ stops and asks you instead of inventing a workaround. Full wire contract:
   Three wrong attempts start a persistent lockout. See
   [vault crypto and lockout](docs/threat-model.md#9-vault-crypto-and-lockout).
 
-Passkey unlock is tested only with 1Password passkeys in iOS Safari; TOTP + passphrase always works.
+Passkey unlock is tested with 1Password and Apple Passwords passkeys on iOS; TOTP + passphrase always works.
 
 - **The browser cannot wander.** The navigation guard allows public HTTPS hosts only (no
   loopback, no LAN, no IP literals, no tunnel hosts), and the main frame only to the selected
@@ -251,6 +295,10 @@ It is not a scraper, a stealth tool, a CAPTCHA solver, a proxy rotator, a multi-
 - An engine: Camoufox (default, optional dependency) or Playwright Chromium with
   `--engine chromium`. Plain `npm ci` installs both; `npm ci --omit=optional` still works with
   Chromium.
+- A phone with a browser, and an HTTPS route from it to this machine: Tailscale Serve or a
+  tunnel, see [remote access](docs/remote-access.md). The stack itself binds to loopback only.
+- An authenticator app for the TOTP code you enroll on the first run. A passkey can replace it
+  for daily unlocks once enrolled.
 
 ## Support
 

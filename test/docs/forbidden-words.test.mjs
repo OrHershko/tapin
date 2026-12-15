@@ -27,7 +27,7 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/;
  */
 const ALLOWED_SENTENCES = [
   "It is not a scraper, a stealth tool, a CAPTCHA solver, a proxy rotator, a multi-tenant service, and it does not bypass detection.",
-  "Passkey unlock is tested only with 1Password passkeys in iOS Safari; TOTP + passphrase always works.",
+  "Passkey unlock is tested with 1Password and Apple Passwords passkeys on iOS; TOTP + passphrase always works.",
 ];
 
 /**
