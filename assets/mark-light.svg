@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="72" height="72" role="img" aria-label="tapin">
-  <rect x="0" y="0" width="72" height="72" rx="18" fill="#0f9d76"/>
+  <rect x="0" y="0" width="72" height="72" rx="18" fill="#0c8a5f"/>
   <rect x="19" y="17" width="34" height="38" rx="6" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-opacity="0.9"/>
   <path d="M30 17 V 55" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round"/>
   <circle cx="44" cy="36" r="4.2" fill="#ffffff"/>

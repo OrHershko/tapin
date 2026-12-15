@@ -19,7 +19,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg" />
-  <img src="assets/hero-dark.svg" width="900" alt="tapin flow: an agent calls a local gate, the gate hands a one-use pair link to the owner's phone, the owner unlocks the vault and does the login step in the streamed page, presses Done, and the agent continues in the same session" />
+  <img src="assets/hero-dark.svg" width="900" alt="One hand-off in three steps. The agent calls tapin_navigate and gets NEEDS_HUMAN: unlock the vault on your phone and press Done. The owner does that step on the phone page and presses Done. tapin_status then answers state unlocked, agent open, loggedIn true, host github.com" />
 </picture>
 
 </div>
@@ -49,7 +49,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/arch-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="assets/arch-light.svg" />
-  <img src="assets/arch-dark.svg" width="900" alt="tapin architecture: tapin start spawns a gate on 127.0.0.1:9340 and a UI server on 127.0.0.1:9341; the gate owns the browser engine, the navigation guard and the vault; the UI server serves the phone page and proxies a fixed phone route list to the gate" />
+  <img src="assets/arch-dark.svg" width="900" alt="tapin architecture: on your machine, tapin start runs a supervisor with two children. The agent reaches the gate on 127.0.0.1:9340, which owns the browser engine and its guard and opens and saves the vault. The phone reaches the UI server on 127.0.0.1:9341 through a one-use pair link; the UI server runs the unlock against the vault and proxies only the phone routes to the gate" />
 </picture>
 <br /><br />
 </div>
