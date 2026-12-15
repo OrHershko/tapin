@@ -38,13 +38,19 @@
 
 ## The flow
 
-<img align="right" width="260" src="assets/demo.gif" alt="Recording of a real run on an iPhone: the unlock screen, Face ID, the streamed X login page, the email and the emailed code typed on the phone, the signed-in timeline, then the Saved screen saying the agent continues on its own" />
-
 1. An agent drives the browser through the gate, over MCP tools or the local HTTP API.
 2. On a login, 2FA or CAPTCHA wall, its tools return `NEEDS_HUMAN: ...` and stop.
 3. You open a one-use pairing link on your phone and unlock the encrypted vault.
 4. You do that one step in the streamed page, then press **Done**.
 5. The session is saved encrypted and the agent continues on its own for up to 30 minutes.
+
+<div align="center">
+<img width="300" src="assets/demo.gif" alt="Recording of a real run on an iPhone: the unlock screen, Face ID, the streamed X login page, the email and the emailed code typed on the phone, the signed-in timeline, then the Saved screen saying the agent continues on its own" />
+<br />
+<sub>A real run on an iPhone, cut and sped up: Face ID unlocks the vault, the owner signs in to X<br />
+with the code X sent by email, presses <b>Done</b>, and the agent continues on its own.<br />
+The address bar, the email address, the page title and the timeline are blurred.</sub>
+</div>
 
 **You log in once.** The first run is a real login, 2FA included, as in the recording. After
 that the session lives encrypted in the vault, so every later run is one Face ID (or a code and
@@ -55,13 +61,6 @@ your passphrase) and **Done**: no password and no 2FA until the site itself ends
 - reading a statement, an invoice or a dashboard that sits behind 2FA
 - working in your own X or GitHub account without handing over the password
 - any page behind a CAPTCHA or an emailed code, which you solve yourself
-
-<sub>The recording is a real run on an iPhone, cut and sped up. Face ID unlocks the vault, the
-owner signs in to X in the streamed page with the code X sent by email, presses <b>Done</b>, and
-the page says the agent continues on its own. The address bar, the email address and the
-timeline are blurred.</sub>
-
-<br clear="right" />
 
 ## Why not just...
 
